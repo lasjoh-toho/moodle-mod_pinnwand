@@ -69,6 +69,24 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## Tag und Nacht, Formel-Dialog als ein Fenster, nur ein Seitenmenü (0.177.0)
+
+- **Tag/Nacht**: Die Bedienoberfläche hat jetzt auch einen Tagmodus (`html.pw-light`, Werte wie Collegare).
+  Eingebettet wählt die Seite ihn mit `cfg.theme` (`light`, `dark` oder `auto` nach Gerät) und schaltet später mit
+  `window.PinnwandTheme.set(…)` um. Ohne Angabe bleibt alles wie bisher dunkel (Moodle). Feine Linien, Hover und
+  halbdurchsichtige Leisten nutzen dafür `--ui-ink-rgb`, `--ui-shade-rgb`/`--ui-on-shade` und `--ui-accent-rgb`.
+- **Standard-Hintergrund**: Wer keinen eigenen Hintergrund gewählt hat (gespeichert ist weiter `#2b2d33`), sieht die
+  Fläche passend zum Modus (Tag `#e4e4e0`). Neue WordArt ist im Tagmodus dunkel statt hellgrau.
+- **Formel-Dialog**: ein Fenster aus Kopf, Editor und Knopfleiste; nur der Editor-Bereich scrollt. Der Formeleditor
+  hat keinen eigenen Rahmen mehr und übernimmt die Farben der Oberfläche. Im eingebetteten Einzel-Editor (Folien in
+  Collegare) füllt er das Fenster der Seite ohne zweiten Kasten.
+- **KaTeX-Schriften**: `katex.min.css` hatte doppelte `format("woff2")`-Angaben, dadurch luden die Schriften gar
+  nicht (z. B. fehlte der Strich in ≠). Behoben. Nachgeladene Schriften bauen einen offenen Formel-Dialog oder den
+  Einzel-Editor nicht mehr neu auf.
+- **Nur ein Seitenmenü**: Eingebettet melden Post-Stream, Roter Faden, Schichtung und Papierkorb ihr Öffnen an die
+  Seite (`{type:'collegare:side-open', edge:'right', id:'pinnwand-…'}`) und schließen sich, wenn die Seite rechts
+  ein eigenes Menü öffnet.
+
 ## WordArt: Auswählen statt Tippen, Text in der Seitenleiste, gemeinsame Farben (0.176.0)
 
 - **Auswählen ist nicht Tippen** (Wunsch Jo): Ein Klick auf eine WordArt im Editor wählt sie nur aus; Bogen,

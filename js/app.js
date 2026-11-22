@@ -6,6 +6,54 @@
   var S = cfg.strings || {};
   var root = document.getElementById('pinnwand-app');
 
+  // Tag/Nacht der Oberfläche (0.177.0): cfg.theme = 'light' | 'dark' | 'auto' (nach Gerät). Ohne Angabe Nacht wie
+  // bisher (Moodle). Die Seite drumherum kann später umschalten: window.PinnwandTheme.set('light'|'dark'|'auto').
+  var uiTheme = 'dark', uiThemeWanted = cfg.theme || 'dark';
+  var uiThemeMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function resolveUiTheme(t) {
+    if (t === 'light' || t === 'dark') { return t; }
+    if (t === 'auto' && uiThemeMq) { return uiThemeMq.matches ? 'dark' : 'light'; }
+    return 'dark';
+  }
+  function applyUiTheme(t, repaint) {
+    uiThemeWanted = t || uiThemeWanted;
+    var next = resolveUiTheme(uiThemeWanted);
+    var changed = next !== uiTheme;
+    uiTheme = next;
+    document.documentElement.classList.toggle('pw-light', uiTheme === 'light');
+    if (changed && repaint) {
+      var wp = document.querySelector('.ic-canvas-wallpaper');
+      if (wp) { applyWallpaperColor(wp); }
+      var bgl = document.querySelector('.ic-canvas-bg');
+      if (bgl) { applyBackground(bgl); }
+    }
+  }
+  applyUiTheme(uiThemeWanted, false);
+  if (uiThemeMq) {
+    var onMq = function () { if (uiThemeWanted === 'auto') { applyUiTheme('auto', true); } };
+    if (uiThemeMq.addEventListener) { uiThemeMq.addEventListener('change', onMq); } else if (uiThemeMq.addListener) { uiThemeMq.addListener(onMq); }
+  }
+  // Nur ein Seitenmenü je Seite (0.177.0, Collegare 0.7.12): Die Seitenleisten rechts melden sich bei der Seite
+  // drumherum ({type:'collegare:side-open', edge, id}); öffnet die Seite selbst rechts ein Menü, schließen sie sich.
+  // In Moodle (kein iframe) passiert nichts.
+  var SIDEBAR_PANELS = ['streamPanelOpen', 'threadPanelOpen', 'layerPanelOpen', 'trashPanelOpen'];
+  var embedded = window.parent && window.parent !== window;
+  function announceSide(edge, id) {
+    if (!embedded) { return; }
+    try { window.parent.postMessage({ type: 'collegare:side-open', edge: edge, id: id }, location.origin); } catch (e) { /* ignore */ }
+  }
+  if (embedded) {
+    window.addEventListener('message', function (e) {
+      if (e.source !== window.parent || e.origin !== location.origin || !e.data || e.data.type !== 'collegare:side-open') { return; }
+      if (e.data.edge !== 'right' || String(e.data.id || '').indexOf('pinnwand-') === 0) { return; }
+      var any = SIDEBAR_PANELS.some(function (k) { return state[k]; });
+      if (!any) { return; }
+      SIDEBAR_PANELS.forEach(function (k) { state[k] = false; });
+      render();
+    });
+  }
+  window.PinnwandTheme = { set: function (t) { applyUiTheme(t, true); }, get: function () { return uiTheme; } };
+
   // Undo/Redo: pragmatisch auf Positions-/Größen-/Rotationsänderungen von
   // Fotos und Rahmen begrenzt (die häufigsten versehentlichen Änderungen) -
   // kein vollständiges Undo für jede denkbare Aktion. Command-Pattern: jeder
@@ -3923,7 +3971,8 @@
     return {
       w: wordArtMode ? 320 : 220, h: wordArtMode ? 220 : 320, preset: wordArtMode ? 'none' : 'paper',
       isWordArt: !!wordArtMode, waFit: wordArtMode ? 1 : undefined,
-      texts: [{ id: 1, text: '', font: 'sans', size: 32, x: 0.5, y: 0.5 }]
+      // Tagmodus: neue WordArt dunkel statt hellgrau, sonst ist sie auf der hellen Fläche (und hellen Folien) unsichtbar
+      texts: [wordArtMode && uiTheme === 'light' ? { id: 1, text: '', font: 'sans', size: 32, x: 0.5, y: 0.5, fillColor: '#1c1c1a' } : { id: 1, text: '', font: 'sans', size: 32, x: 0.5, y: 0.5 }]
     };
   }
 
@@ -4628,7 +4677,7 @@
         // WordArt auf der Pinnwand oft gekappt.
         (hasWordart || wordfieldIsWordart(tf) || cardShape ? '' : (tf.isSlide ? 'overflow:hidden;' : 'overflow:hidden;border-radius:16px;')) +
         (preset.shadow && !cardShape ? 'box-shadow:0 8px 24px rgba(0,0,0,.4);' : '') +
-        (preset.bg || opts.noGuide || cardShape ? '' : 'border:2px dashed rgba(255,255,255,.3);')
+        (preset.bg || opts.noGuide || cardShape ? '' : 'border:2px dashed rgba(var(--ui-ink-rgb),.3);')
     });
     var cardStyle = tf.cardStyle || {};
     var cardBg = cardShape ? 'background:transparent;' : cardStyle.fillGradient
@@ -4770,6 +4819,8 @@
         // Offene Dialoge (z.B. PDF-Seitenauswahl, die beim Rendern selbst
         // Schriften nachlädt) nicht durch einen Neuaufbau schließen.
         if (root.querySelector('.ic-modal-overlay')) { return; }
+        // Eingebetteter Einzel-Editor und offener Formel-Dialog (KaTeX lädt Schriften nach) bleiben stehen
+        if (cfg.editorOnly || root.querySelector('.ic-formula-overlay')) { return; }
         if (state.step === 'arrange' || state.step === 'home' || state.step === 'moderate') { render(); }
       }, 120);
     });
@@ -5783,7 +5834,7 @@
       class: 'ic-textframe-preview' + (tf.waFit && wordArtAutoFitApplies(tf) ? ' ic-tf-autofit' : ''),
       style: 'width:' + tf.w + 'px;height:' + tf.h + 'px;' +
         (preset.shadow && !editorCardShape ? 'box-shadow:0 8px 24px rgba(0,0,0,.4);' : '') +
-        (preset.bg && !editorCardShape ? '' : 'border:2px dashed rgba(255,255,255,.3);')
+        (preset.bg && !editorCardShape ? '' : 'border:2px dashed rgba(var(--ui-ink-rgb),.3);')
     });
     if (state.wordArtMode && !isSlide && state.tfStageShift) {
       frame.style.translate = Math.round(state.tfStageShift.dx) + 'px ' + Math.round(state.tfStageShift.dy) + 'px';
@@ -6712,8 +6763,8 @@
     presetOrder.forEach(function (p) {
       var label = p.id === 'none' ? S.preset_none : p.id === 'paper' ? S.preset_paper : p.id === 'dark' ? S.preset_dark : S.preset_light;
       var swatchStyle = p.bg
-        ? 'background:' + p.bg + ';box-shadow:inset 0 0 0 2px rgba(255,255,255,.15);'
-        : 'background:repeating-linear-gradient(45deg,rgba(255,255,255,.08),rgba(255,255,255,.08) 4px,transparent 4px,transparent 8px);';
+        ? 'background:' + p.bg + ';box-shadow:inset 0 0 0 2px rgba(var(--ui-ink-rgb),.15);'
+        : 'background:repeating-linear-gradient(45deg,rgba(var(--ui-ink-rgb),.08),rgba(var(--ui-ink-rgb),.08) 4px,transparent 4px,transparent 8px);';
       var b = el('button', {
         class: 'ic-preset-swatch' + (tf.preset === p.id ? ' active' : ''), title: label
       }, [el('span', { style: 'color:' + p.text }, ['A'])]);
@@ -11732,9 +11783,9 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     // Trashbin, in dieser Reihenfolge) in der oberen rechten Ecke der
     // Pinnwand - schließen sich gegenseitig, da sie sich denselben rechten
     // Rand teilen.
-    var SIDEBAR_PANELS = ['streamPanelOpen', 'threadPanelOpen', 'layerPanelOpen', 'trashPanelOpen'];
     function openSidebar(key) {
       SIDEBAR_PANELS.forEach(function (k) { state[k] = (k === key); });
+      announceSide('right', 'pinnwand-' + key);
       if (key === 'streamPanelOpen') { loadStreamPhotos(); }
       if (key === 'trashPanelOpen') { loadTrash(); }
       render();
@@ -13020,7 +13071,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     // damit sie in jedem Fall sichtbar bleibt (z.B. wenn "Füllen" einen
     // Rand lässt oder beim Herauszoomen der 1400x1000-Bereich nicht die
     // ganze Bildschirmfläche ausfüllt).
-    overlay.style.backgroundColor = (state.background && state.background.color) || '#2b2d33';
+    overlay.style.backgroundColor = bgColorShown(state.background && state.background.color);
     var closeBtn = el('button', { class: 'ic-btn ic-btn-ghost ic-present-close', title: S.exitpresent }, ['✕']);
     var player = window.PinnwandPresentation.create(overlay, {
       labels: {
@@ -13572,6 +13623,13 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
   // Bildbereichs mitwirkt, nicht nur die Bildfläche.
   // Zusätzliche Hintergrund-Eigenschaften (Verlauf, Grainy Mesh, Weichzeichnen):
   // der Server liefert sie als JSON-String in background.fx.
+  // Standardfarbe der Fläche (0.177.0): Wer keinen eigenen Hintergrund gewählt hat (Server liefert #2b2d33), bekommt
+  // die Farbe passend zu Tag/Nacht der Oberfläche. Gespeichert wird weiter #2b2d33.
+  var BG_DEFAULT = '#2b2d33';
+  function bgColorShown(c) {
+    if (!c || String(c).toLowerCase() === BG_DEFAULT) { return uiTheme === 'light' ? '#e4e4e0' : BG_DEFAULT; }
+    return c;
+  }
   function bgFx(bg) {
     if (!bg || !bg.fx) { return null; }
     if (typeof bg.fx === 'string') { try { return JSON.parse(bg.fx); } catch (e) { return null; } }
@@ -13583,7 +13641,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     var mb = fl && fl.mode === 'mesh' && fl.base;
     var first = mb ? (mb.mode === 'solid' ? { color: mb.color } : (mb.stops || [])[0]) :
       fl && (fl.mode === 'mesh' ? (fl.points || [])[0] : (fl.mode === 'gradient' ? (fl.stops || [])[0] : null));
-    return first && first.color ? first.color : (bg.color || '#2b2d33');
+    return first && first.color ? first.color : bgColorShown(bg.color);
   }
   function effectBgRgb(bg) {
     var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bgBaseColor(bg));
@@ -13598,7 +13656,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
   }
   function effectBgColor(bg) {
     var c = effectBgRgb(bg);
-    return c ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : (bg.color || '#2b2d33');
+    return c ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : bgColorShown(bg.color);
   }
   function applyWallpaperColor(wallpaperEl) {
     var bg = curBackground();
@@ -13627,7 +13685,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       bgEl.appendChild(img);
     }
     if ((bg.type === 'image' || bg.type === 'url' || bg.type === 'upload') && bg.url) {
-      img.style.backgroundColor = bg.color || '#2b2d33';
+      img.style.backgroundColor = bgColorShown(bg.color);
       img.style.backgroundImage = "url('" + bg.url + "')";
       // "cover" (abschneiden): füllt die 1400x1000-Fläche komplett aus 100%
       // Breite ODER 100% Höhe, die größere Seite wird beschnitten.
@@ -13639,7 +13697,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     } else {
       img.style.backgroundImage = 'none';
       img.style.backgroundSize = '';
-      img.style.backgroundColor = bg.color || '#2b2d33';
+      img.style.backgroundColor = bgColorShown(bg.color);
     }
     // Verlauf / Grainy Mesh statt einfarbiger Fläche (nur ohne Bild): liegt auf
     // der ganzen äußeren Fläche (kein Rand zwischen Bildbereich und Tapete),
@@ -13971,7 +14029,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     }
     var colorRow = el('div', { class: 'ic-bg-row' });
     colorRow.appendChild(el('label', {}, [S.bg_color]));
-    var colorInput = el('input', { type: 'color', value: (state.background && state.background.color) || '#2b2d33' });
+    var colorInput = el('input', { type: 'color', value: bgColorShown(state.background && state.background.color) });
     colorInput.addEventListener('input', function () {
       state.background = state.background || { type: 'color' };
       state.background.color = colorInput.value;
@@ -13988,7 +14046,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     fxBtn.addEventListener('click', function () {
       state.background = state.background || { type: 'color', color: '#2b2d33' };
       var fxo = bgFx(state.background) || {};
-      var adapter = { color: state.background.color || '#2b2d33', fill: fxo.fill || { mode: 'solid' }, opacity: 100 };
+      var adapter = { color: bgColorShown(state.background.color), fill: fxo.fill || { mode: 'solid' }, opacity: 100 };
       openSlideFillModal(adapter, function () {
         if (adapter.fill.mode !== 'solid') {
         }
@@ -14000,7 +14058,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
         var bgEl2 = document.querySelector('.ic-canvas-bg');
         if (bgEl2) { applyBackground(bgEl2); }
       }, function () {
-        colorInput.value = state.background.color || '#2b2d33';
+        colorInput.value = bgColorShown(state.background.color);
         persistBg({ color: state.background.color, fx: state.background.fx || '' });
       }, S.bg_title, { extended: true });
     });
@@ -14113,7 +14171,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     // --- Farbe (ändert nur die Farbe, das Bild bleibt) + Bild entfernen.
     var colorRow = el('div', { class: 'ic-bg-row' });
     // Die Hintergrundfarbe wird in den Optionen (Zahnrad) eingestellt.
-    var colorInput = { value: bg().color || '#2b2d33' };
+    var colorInput = { value: bgColorShown(bg().color) };
     if (bg().type !== 'color') {
       var noImgBtn = el('button', { class: 'ic-btn ic-btn-ghost ic-mini-btn', type: 'button', title: S.bg_noimage }, ['✕ ' + S.bg_noimage]);
       noImgBtn.addEventListener('click', function () {
