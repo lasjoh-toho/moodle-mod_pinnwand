@@ -69,6 +69,14 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## Tag und Nacht auch in Moodle (0.178.0)
+
+- Neue Einstellung der Website-Administration „Darstellung (Tag/Nacht)“ (`mod_pinnwand/theme`: Nacht, Tag, Wie Gerät;
+  Standard Nacht wie bisher).
+- In den Optionen der Pinnwand (Zahnrad) wählt jede Person unter „Darstellung“ Tag, Nacht oder Wie Gerät für sich; das
+  merkt sich der Browser (`localStorage pinnwand-theme`) und geht der Vorgabe vor. Eingebettet (Collegare) fehlt die
+  Zeile, dort folgt die Pinnwand der Seite drumherum.
+
 ## Tag und Nacht, Formel-Dialog als ein Fenster, nur ein Seitenmenü (0.177.0)
 
 - **Tag/Nacht**: Die Bedienoberfläche hat jetzt auch einen Tagmodus (`html.pw-light`, Werte wie Collegare).

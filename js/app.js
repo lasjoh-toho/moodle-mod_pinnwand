@@ -9,6 +9,10 @@
   // Tag/Nacht der Oberfläche (0.177.0): cfg.theme = 'light' | 'dark' | 'auto' (nach Gerät). Ohne Angabe Nacht wie
   // bisher (Moodle). Die Seite drumherum kann später umschalten: window.PinnwandTheme.set('light'|'dark'|'auto').
   var uiTheme = 'dark', uiThemeWanted = cfg.theme || 'dark';
+  // Moodle (0.178.0): eigene Wahl der Person aus den Optionen geht der Vorgabe der Administration vor
+  if (cfg.themechoice) {
+    try { var ownTheme = localStorage.getItem('pinnwand-theme'); if (ownTheme === 'light' || ownTheme === 'dark' || ownTheme === 'auto') { uiThemeWanted = ownTheme; } } catch (e) { /* ignore */ }
+  }
   var uiThemeMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function resolveUiTheme(t) {
     if (t === 'light' || t === 'dark') { return t; }
@@ -14076,6 +14080,23 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       startRow.appendChild(sb);
     });
     panel.appendChild(startRow);
+
+    // Tag/Nacht (nur Moodle; eingebettet bestimmt die Seite drumherum)
+    if (cfg.themechoice) {
+      var themeRow = el('div', { class: 'ic-bg-row' });
+      themeRow.appendChild(el('label', {}, [S.ui_theme]));
+      [['light', S.ui_theme_light], ['dark', S.ui_theme_dark], ['auto', S.ui_theme_auto]].forEach(function (opt) {
+        var tb = el('button', { class: 'ic-btn ic-mini-btn ' + (uiThemeWanted === opt[0] ? 'ic-btn-primary' : 'ic-btn-ghost'), type: 'button' }, [opt[1]]);
+        tb.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          try { localStorage.setItem('pinnwand-theme', opt[0]); } catch (e) { /* ignore */ }
+          applyUiTheme(opt[0], true);
+          panel.remove(); openOptionsPanel(body);
+        });
+        themeRow.appendChild(tb);
+      });
+      panel.appendChild(themeRow);
+    }
 
     var bgBtn = el('button', { class: 'ic-btn ic-btn-ghost', type: 'button' }, [S.bg_title]);
     bgBtn.addEventListener('click', function () { panel.remove(); openBackgroundPanel(body); });

@@ -86,7 +86,14 @@ $config = [
     'isediting' => $isediting,
     'settingsurl' => ($isediting && has_capability('moodle/course:manageactivities', $context))
         ? (new moodle_url('/course/modedit.php', ['update' => $cm->id, 'return' => 1]))->out(false) : null,
+    // Tag/Nacht (0.178.0): Vorgabe der Administration, in den Optionen pro Person änderbar (themechoice)
+    'theme' => in_array(get_config('mod_pinnwand', 'theme'), ['light', 'dark', 'auto'], true) ? get_config('mod_pinnwand', 'theme') : 'dark',
+    'themechoice' => true,
     'strings' => [
+        'ui_theme' => get_string('ui_theme', 'pinnwand'),
+        'ui_theme_dark' => get_string('ui_theme_dark', 'pinnwand'),
+        'ui_theme_light' => get_string('ui_theme_light', 'pinnwand'),
+        'ui_theme_auto' => get_string('ui_theme_auto', 'pinnwand'),
         'step_capture' => get_string('step_capture', 'pinnwand'),
         'step_perspective' => get_string('step_perspective', 'pinnwand'),
         'step_crop' => get_string('step_crop', 'pinnwand'),
