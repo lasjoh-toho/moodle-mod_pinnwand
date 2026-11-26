@@ -69,6 +69,13 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## WordArt-Vorlagen behalten ihre Schrift (0.178.1)
+
+Wählt man eine WordArt-Vorlage (z. B. „Gold Metallik“), fiel die vorgeschlagene Schrift (Impact) bisher auf die
+Standardschrift zurück; jetzt wird sie übernommen, im Editor und im gespeicherten Bild. Schriften aus der
+WordArt-Bibliothek werden mit den Zeichensätzen latin und latin-ext eingebettet; bisher landete oft nur der erste
+(z. B. kyrillische) Teil im Bild, und Schriften wie Rubik Puddles fehlten.
+
 ## Tag und Nacht auch in Moodle (0.178.0)
 
 - Neue Einstellung der Website-Administration „Darstellung (Tag/Nacht)“ (`mod_pinnwand/theme`: Nacht, Tag, Wie Gerät;

@@ -2660,7 +2660,11 @@
   // der WordArt-Schriftbibliothek (Präfix "google:").
   function resolveFontCss(fontValue) {
     if (fontValue && fontValue.indexOf('google:') === 0) { return wordartFontCss(fontValue.slice(7)); }
-    var fontDef = TEXTFRAME_FONTS.filter(function (f) { return f.id === fontValue; })[0] || TEXTFRAME_FONTS[0];
+    var fontDef = TEXTFRAME_FONTS.filter(function (f) { return f.id === fontValue; })[0];
+    // WordArt-Vorlagen schlagen einen Schriftnamen direkt vor (z. B. "Impact"): als Systemschrift nehmen,
+    // statt stillschweigend auf die Standardschrift zurückzufallen
+    if (!fontDef && fontValue && /^[A-Za-z0-9 \-]+$/.test(fontValue)) { return "'" + fontValue + "', " + TEXTFRAME_FONTS[0].css; }
+    fontDef = fontDef || TEXTFRAME_FONTS[0];
     if (fontDef.webfont) { ensureWebfont(fontDef.webfont); }
     return fontDef.css;
   }
@@ -5465,20 +5469,38 @@
       fontEmbedCache[f.id] = fetch('https://fonts.googleapis.com/css2?family=' + f.webfont + '&display=swap')
         .then(function (r) { return r.text(); })
         .then(function (css) {
-          var m = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
-          if (!m) { return null; }
-          return fetch(m[1]).then(function (r) { return r.blob(); }).then(function (blob) {
-            return new Promise(function (resolve) {
-              var reader = new FileReader();
-              reader.onload = function () { resolve(reader.result); };
-              reader.onerror = function () { resolve(null); };
-              reader.readAsDataURL(blob);
+          // Google teilt Schriften in Zeichensätze (cyrillic, latin-ext, latin …); die erste Adresse ist oft nicht
+          // „latin“ - dann fehlten im Bild die Buchstaben (z. B. Rubik Puddles). latin und latin-ext einbetten.
+          var parts = [];
+          var re = /\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/g;
+          var mm;
+          while ((mm = re.exec(css))) { parts.push({ subset: mm[1], body: mm[2] }); }
+          var pick = parts.filter(function (p) { return p.subset === 'latin' || p.subset === 'latin-ext'; });
+          if (!pick.length) {
+            var one = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
+            if (!one) { return null; }
+            pick = [{ subset: '', body: 'src: url(' + one[1] + ')' }];
+          }
+          return Promise.all(pick.map(function (p) {
+            var u = p.body.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
+            var range = p.body.match(/unicode-range:\s*([^;]+);/);
+            if (!u) { return null; }
+            return fetch(u[1]).then(function (r) { return r.blob(); }).then(function (blob) {
+              return new Promise(function (resolve) {
+                var reader = new FileReader();
+                reader.onload = function () { resolve({ url: reader.result, range: range ? range[1].trim() : '' }); };
+                reader.onerror = function () { resolve(null); };
+                reader.readAsDataURL(blob);
+              });
             });
-          });
-        }).then(function (dataUrl) {
-          if (!dataUrl) { return null; }
+          }));
+        }).then(function (list) {
+          list = (list || []).filter(Boolean);
+          if (!list.length) { return null; }
           var family = f.css.split(',')[0].replace(/['"]/g, '').trim();
-          return '@font-face{font-family:\'' + family + '\';src:url(' + dataUrl + ') format("woff2");}';
+          return list.map(function (x) {
+            return '@font-face{font-family:\'' + family + '\';src:url(' + x.url + ') format("woff2");' + (x.range ? 'unicode-range:' + x.range + ';' : '') + '}';
+          }).join('');
         }).catch(function () { return null; });
       return fontEmbedCache[f.id];
     })).then(function (rules) {
