@@ -4952,15 +4952,197 @@
     if (host.parentNode) { host.parentNode.removeChild(host); }
     return res;
   }
+  // ------------------------------------------------------------------
+  // WordArt-Rahmen genau an der Schrift (0.178.2, Wunsch Jo: „der Rahmen
+  // soll genau passen“). measureWordArtInk() misst nur Boxen: HTML-Text samt
+  // Zeilenhöhe, SVG-Text samt Schriftkegel, und Extrusion/Schatten/Leuchten
+  // (text-shadow, Filter) gar nicht - dafür kam ein pauschaler Rand rundum
+  // dazu. Der Rahmen saß dadurch je nach Vorlage 15 bis 50 Pixel neben der
+  // Schrift, oben und unten anders als links und rechts.
+  // Jetzt wird genau das Bild gezeichnet, das auch gespeichert wird
+  // (buildTextFrameLiveDom als SVG, Schriften eingebettet), unsichtbar auf
+  // ein Canvas gemalt und Pixel für Pixel nach Sichtbarem abgesucht. Das
+  // geht nur asynchron: bis das Ergebnis da ist (wenige Millisekunden, bei
+  // einer neuen Google-Schrift etwas länger), gilt die alte Box-Messung,
+  // danach legt sich der Rahmen genau um die Schrift. Ergebnisse werden je
+  // Inhalt gemerkt, relativ zum Ankerpunkt des ersten Texts - sie hängen
+  // nicht von der Rahmengröße ab (Schriftgröße und Abstände sind absolut).
+  // Browser, die das Canvas danach sperren (Safari bei foreignObject),
+  // behalten die Box-Messung.
+  // ------------------------------------------------------------------
+  var WA_FIT_PAD_EXACT = 3;
+  var waInkCache = {}, waInkCacheKeys = [], waInkPending = {}, waInkUnsupported = false;
+  function waInkAnchor(tf) {
+    var t0 = tf.texts[0] || {};
+    return { x: (t0.x != null ? t0.x : 0.5) * tf.w, y: (t0.y != null ? t0.y : 0.5) * tf.h };
+  }
+  function waInkKey(tf) {
+    var a = waInkAnchor(tf);
+    var texts = tf.texts.map(function (t) {
+      var c = {};
+      Object.keys(t).forEach(function (k) { if (k !== 'x' && k !== 'y') { c[k] = t[k]; } });
+      c.dx = Math.round(((t.x != null ? t.x : 0.5) * tf.w - a.x) * 100) / 100;
+      c.dy = Math.round(((t.y != null ? t.y : 0.5) * tf.h - a.y) * 100) / 100;
+      return c;
+    });
+    var shapes = (tf.shapes || []).map(function (s) {
+      var c = {};
+      Object.keys(s).forEach(function (k) { if (k !== 'x' && k !== 'y') { c[k] = s[k]; } });
+      return c;
+    });
+    return JSON.stringify({ t: texts, s: shapes, p: tf.preset, c: tf.cardStyle || null, f: tf.waFit ? 1 : 0, th: uiTheme });
+  }
+  // Genaue Ausdehnung aus dem Merkspeicher (tf-Koordinaten) oder null; fehlt
+  // sie, wird die Messung angestoßen.
+  function wordArtExactInk(tf) {
+    if (waInkUnsupported) { return null; }
+    var key = waInkKey(tf);
+    var rel = waInkCache[key];
+    if (rel) {
+      if (rel.empty) { return null; }
+      var a = waInkAnchor(tf);
+      return { x1: a.x + rel.x1, y1: a.y + rel.y1, x2: a.x + rel.x2, y2: a.y + rel.y2 };
+    }
+    startWordArtInkRaster(tf, key);
+    return null;
+  }
+  function startWordArtInkRaster(tf, key) {
+    if (waInkPending[key]) { return waInkPending[key]; }
+    var copy = JSON.parse(JSON.stringify(tf));
+    var a = waInkAnchor(copy);
+    var p = rasterWordArtInk(copy).then(function (ink) {
+      var rel = ink ? { x1: ink.x1 - a.x, y1: ink.y1 - a.y, x2: ink.x2 - a.x, y2: ink.y2 - a.y } : { empty: true };
+      waInkCache[key] = rel; waInkCacheKeys.push(key);
+      while (waInkCacheKeys.length > 60) { delete waInkCache[waInkCacheKeys.shift()]; }
+    }, function (e) {
+      if (e && e.name === 'SecurityError') { waInkUnsupported = true; }
+      waInkCache[key] = { empty: true }; waInkCacheKeys.push(key);
+    }).then(function () {
+      delete waInkPending[key];
+      refitWordArtAfterRaster(key);
+    });
+    waInkPending[key] = p;
+    return p;
+  }
+  // Wartet (höchstens maxMs) auf eine laufende genaue Messung - vor dem Speichern.
+  function waitWordArtInk(tf, maxMs) {
+    if (waInkUnsupported || !wordArtAutoFitApplies(tf)) { return null; }
+    var key = waInkKey(tf);
+    if (waInkCache[key]) { return null; }
+    var p = waInkPending[key] || startWordArtInkRaster(tf, key);
+    return Promise.race([p, new Promise(function (res) { setTimeout(res, maxMs || 2500); })]);
+  }
+  function refitWordArtAfterRaster(key) {
+    var tf = state.textFrame;
+    if (state.step !== 'textframe' || !tf || !wordArtAutoFitApplies(tf)) { return; }
+    // Inzwischen geändert (auch nur ergänzte Standardwerte): neu messen.
+    if (waInkKey(tf) !== key) { wordArtExactInk(tf); return; }
+    // Nie mitten ins Tippen hinein neu aufbauen (Cursor ginge verloren);
+    // beim Verlassen des Texts passt scheduleWaFit den Rahmen dann an.
+    var ae = document.activeElement;
+    if (ae && (ae.isContentEditable || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search')))) { return; }
+    // Während gezogen wird (Griffe, Verschieben) erst nach dem Loslassen.
+    if (waPointerDown) { waRefitAfterUp = key; return; }
+    // Im Textfeld der Seitenleiste wird gerade getippt: kurz abwarten, damit
+    // kein Tastendruck in den Neuaufbau fällt.
+    if (Date.now() - waLastInput < 450) {
+      clearTimeout(waRefitTimer);
+      waRefitTimer = setTimeout(function () { refitWordArtAfterRaster(key); }, 450);
+      return;
+    }
+    var probe = JSON.parse(JSON.stringify(tf));
+    if (!fitWordArtFrame(probe)) { return; }
+    keepTextboxFocus(ae, tf);
+    render();
+  }
+  // Fokus und Auswahl im Textfeld der Seitenleiste über einen Neuaufbau
+  // behalten (wie beim Tippen selbst).
+  function keepTextboxFocus(ae, tf) {
+    if (!ae || !ae.classList || !ae.classList.contains('ic-tf-textbox-input')) { return; }
+    var t0 = tf.texts.filter(function (t) { return t.id === state.tfSelTextId; })[0] || tf.texts[0];
+    state.tfTextInputFocus = { s: ae.selectionStart, e: ae.selectionEnd, id: t0 && t0.id };
+  }
+  var waPointerDown = false, waRefitAfterUp = null, waLastInput = 0, waRefitTimer = null;
+  document.addEventListener('input', function () { waLastInput = Date.now(); }, true);
+  document.addEventListener('keydown', function () { waLastInput = Date.now(); }, true);
+  document.addEventListener('pointerdown', function () { waPointerDown = true; }, true);
+  var waPointerUp = function () {
+    waPointerDown = false;
+    if (!waRefitAfterUp) { return; }
+    var k = waRefitAfterUp; waRefitAfterUp = null;
+    setTimeout(function () { refitWordArtAfterRaster(k); }, 0);
+  };
+  document.addEventListener('pointerup', waPointerUp, true);
+  document.addEventListener('pointercancel', waPointerUp, true);
+  function rasterWordArtInk(tf, grow) {
+    // Zeichenfläche: Rahmen und die (ungefähre) Box-Messung des Inhalts mit
+    // großzügigem Rand - der Inhalt darf vor dem Anpassen weit über den
+    // Rahmen hinausragen (z. B. gerade getippter langer Text). Reicht das
+    // Sichtbare trotzdem bis an den Rand der Fläche, wird mit doppeltem Rand
+    // noch einmal gemessen.
+    var box = measureWordArtInk(tf) || { x1: 0, y1: 0, x2: tf.w, y2: tf.h };
+    var maxSize = 0;
+    tf.texts.forEach(function (t) { maxSize = Math.max(maxSize, t.size || 0); });
+    var m = Math.ceil(Math.max(60, 2 * wordfieldEffectPad(tf) + maxSize) * (grow || 1));
+    var bx = Math.floor(Math.min(0, box.x1) - m), by = Math.floor(Math.min(0, box.y1) - m);
+    var bw = Math.ceil(Math.max(tf.w, box.x2) + m) - bx, bh = Math.ceil(Math.max(tf.h, box.y2) + m) - by;
+    var xml = new XMLSerializer().serializeToString(buildTextFrameLiveDom(tf, { noGuide: true }));
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + bw + '" height="' + bh +
+      '" viewBox="' + bx + ' ' + by + ' ' + bw + ' ' + bh + '">' +
+      '<foreignObject x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '">' +
+      '<div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:' + bw + 'px;height:' + bh + 'px;margin:0;">' +
+      '<div style="position:absolute;left:' + (-bx) + 'px;top:' + (-by) + 'px;width:' + tf.w + 'px;">' +
+      xml + '</div></div></foreignObject></svg>';
+    // Auflösung: 2 Pixel je Einheit, bei großen Flächen weniger (Speicher).
+    var s = Math.min(2, Math.sqrt(6e6 / (bw * bh)));
+    var cw = Math.max(1, Math.round(bw * s)), ch = Math.max(1, Math.round(bh * s));
+    return embedFontsInSVG(svg, tf).catch(function () { return svg; }).then(function (finalSvg) {
+      return new Promise(function (resolve, reject) {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var cv = document.createElement('canvas');
+            cv.width = cw; cv.height = ch;
+            var cx = cv.getContext('2d');
+            cx.drawImage(img, 0, 0, cw, ch);
+            var data = cx.getImageData(0, 0, cw, ch).data;
+            var x1 = cw, y1 = ch, x2 = -1, y2 = -1;
+            for (var y = 0; y < ch; y++) {
+              var row = y * cw * 4;
+              for (var x = 0; x < cw; x++) {
+                // Weiche Ränder von Schatten/Leuchten erst ab etwas Deckkraft
+                if (data[row + x * 4 + 3] > 24) {
+                  if (x < x1) { x1 = x; }
+                  if (x > x2) { x2 = x; }
+                  if (y < y1) { y1 = y; }
+                  if (y > y2) { y2 = y; }
+                }
+              }
+            }
+            if (x2 < 0) { resolve(null); return; }
+            if ((x1 === 0 || y1 === 0 || x2 === cw - 1 || y2 === ch - 1) && (grow || 1) < 4) {
+              resolve(rasterWordArtInk(tf, (grow || 1) * 2)); return;
+            }
+            resolve({ x1: bx + x1 / s, y1: by + y1 / s, x2: bx + (x2 + 1) / s, y2: by + (y2 + 1) / s });
+          } catch (e) { reject(e); }
+        };
+        img.onerror = function () { reject(new Error('svg')); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(finalSvg);
+      });
+    });
+  }
+
   // Passt tf.w/tf.h und die Lage der Texte an den Inhalt an. Rückgabe: die
   // Verschiebung des Rahmens (ox/oy, alte Rahmen-Koordinaten) und die alte
   // Größe - oder null, wenn der Rahmen schon passt.
   function fitWordArtFrame(tf) {
     if (!wordArtAutoFitApplies(tf)) { return null; }
-    var ink = measureWordArtInk(tf);
+    var exact = wordArtExactInk(tf);
+    var ink = exact || measureWordArtInk(tf);
     if (!ink || ink.x2 - ink.x1 < 4 || ink.y2 - ink.y1 < 4) { return null; }
-    // Schatten/Extrusion/Leuchten erfasst getBoundingClientRect() nicht.
-    var pad = WA_FIT_PAD + wordfieldEffectPad(tf);
+    // Box-Messung: Schatten/Extrusion/Leuchten erfasst getBoundingClientRect()
+    // nicht. Genaue Messung: alles Sichtbare ist schon drin.
+    var pad = exact ? WA_FIT_PAD_EXACT : WA_FIT_PAD + wordfieldEffectPad(tf);
     var W = Math.max(40, Math.ceil(ink.x2 - ink.x1 + 2 * pad));
     var H = Math.max(30, Math.ceil(ink.y2 - ink.y1 + 2 * pad));
     var ox = (ink.x1 + ink.x2) / 2 - W / 2, oy = (ink.y1 + ink.y2) / 2 - H / 2;
@@ -5554,7 +5736,15 @@
     });
   }
 
-  function saveTextFrame(tf, saveBtn, sendDirect) {
+  function saveTextFrame(tf, saveBtn, sendDirect, inkWaited) {
+    // WordArt: läuft die genaue Messung des Rahmens noch, erst darauf warten
+    // (sonst würde mit dem ungefähren Rahmen gespeichert).
+    var inkWait = inkWaited ? null : waitWordArtInk(tf);
+    if (inkWait) {
+      saveBtn.disabled = true;
+      inkWait.then(function () { saveBtn.disabled = false; saveTextFrame(tf, saveBtn, sendDirect, true); });
+      return;
+    }
     if (cfg.editorOnly) {
       applyWordArtFit(tf);
       // Eingebetteter Editor (z. B. Folien in Collegare): Ergebnis an den Gastgeber statt in die Pinnwand
@@ -6012,8 +6202,12 @@
           if (state.step !== 'textframe' || state.textFrame !== tf || !frame.isConnected) { return; }
           var ae = document.activeElement;
           if (ae && (ae.isContentEditable || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search')))) { return; }
+          // Wird im Textfeld der Seitenleiste getippt, warten - vorher kam der
+          // Neuaufbau nach dem Klick ins Feld mitten ins Tippen, das Feld
+          // verlor den Fokus und Buchstaben gingen verloren.
+          if (Date.now() - waLastInput < 450) { scheduleWaFit(); return; }
           var probe = JSON.parse(JSON.stringify(tf));
-          if (fitWordArtFrame(probe) || (wordArtAutoFitApplies(tf) && !tf.waFit)) { render(); }
+          if (fitWordArtFrame(probe) || (wordArtAutoFitApplies(tf) && !tf.waFit)) { keepTextboxFocus(ae, tf); render(); }
         }, 350);
       };
       layout.addEventListener('change', scheduleWaFit, true);

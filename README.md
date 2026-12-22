@@ -69,6 +69,19 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## WordArt-Rahmen liegt genau um die Schrift (0.178.2)
+
+Der Rahmen einer WordArt saß je nach Vorlage 15 bis 50 Pixel neben der Schrift, oben und unten anders als links und
+rechts: gemessen wurden nur die Boxen der Texte (samt Zeilenhöhe), Extrusion, Schatten und Leuchten gar nicht, dafür
+kam ein pauschaler Rand rundum dazu. Jetzt wird das Bild, das auch gespeichert wird, unsichtbar gezeichnet und Pixel für
+Pixel nach Sichtbarem abgesucht; der Rahmen liegt mit 3 Pixeln Abstand um die Schrift, bei allen Vorlagen, Bögen,
+Hüllen, Schatten und Leuchten. Die Messung braucht einen Augenblick, bis dahin gilt die alte, ungefähre Messung. In
+Safari (das solche Bilder nicht auslesen lässt) bleibt es bei der alten Messung.
+
+Nebenbei: Nach dem Klick ins Textfeld der Seitenleiste baute der Editor mitten ins Tippen neu auf, das Feld verlor den
+Fokus und Buchstaben gingen verloren. Jetzt wartet der Neuaufbau, bis eine Weile nicht mehr getippt wird, und behält
+Fokus und Cursor.
+
 ## WordArt-Vorlagen behalten ihre Schrift (0.178.1)
 
 Wählt man eine WordArt-Vorlage (z. B. „Gold Metallik“), fiel die vorgeschlagene Schrift (Impact) bisher auf die
