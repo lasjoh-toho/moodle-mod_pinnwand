@@ -4063,6 +4063,31 @@
       ]);
     });
   }
+  // Chemie (mhchem): \ce{…} und \pu{…}. Die Erweiterung lädt erst, wenn eine
+  // Formel sie enthält; ohne Chemie bleibt es bei KaTeX allein.
+  var CHEM_RE = /\\(ce|pu)(?![A-Za-z])/;
+  function needsChem(tex) { return CHEM_RE.test(String(tex || '')); }
+  var chemOk = false, chemFailed = false;
+  function chemReady() {
+    if (chemOk) { return true; }
+    if (!window.katex) { return false; }
+    try { window.katex.renderToString('\\ce{H}', { throwOnError: true }); chemOk = true; } catch (e) { /* noch nicht geladen */ }
+    return chemOk;
+  }
+  function loadChem() {
+    return loadMathOnce('chem', function () {
+      return loadKatex().then(function () {
+        return loadMathScript('vendor/katex/contrib/mhchem.min.js', chemReady);
+      });
+    });
+  }
+  // KaTeX und, falls die Formel(n) Chemie enthalten, mhchem
+  function loadMathFor(tex) {
+    return needsChem(tex) ? loadChem() : loadKatex();
+  }
+  function mathReadyFor(tex) {
+    return !!window.katex && (!needsChem(tex) || chemReady() || chemFailed);
+  }
   function loadFormelEditor() {
     return loadMathOnce('editor', function () {
       return loadKatex().then(function () {
@@ -4087,10 +4112,14 @@
   // KaTeX noch nicht da, wird es nachgeladen und danach einmal neu gezeichnet.
   function renderMathHtml(html) {
     if (!html || html.indexOf('ic-math') < 0) { return html; }
-    if (!window.katex) {
+    if (!mathReadyFor(html)) {
       if (!mathRerenderPending) {
         mathRerenderPending = true;
-        loadKatex().then(function () { mathRerenderPending = false; render(); }, function () { mathRerenderPending = false; });
+        loadMathFor(html).then(function () { mathRerenderPending = false; render(); }, function () {
+          mathRerenderPending = false;
+          // Ohne Chemie-Erweiterung wenigstens den Rest der Formeln zeigen
+          if (window.katex && needsChem(html)) { chemFailed = true; render(); }
+        });
       }
       return html;
     }
@@ -9478,7 +9507,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     okBtn.title = (initialTex ? S.formula_apply : S.formula_insert) + ' (Strg+Eingabe)';
     loadFormelEditor().then(function () {
       host.textContent = '';
-      editor = window.FormelEditor.mount(host, { value: value, transform: state.canmoderate || !!cfg.formulatransform, calculate: state.canmoderate || !!cfg.formulacalc, onChange: function (v) { value = v; } });
+      editor = window.FormelEditor.mount(host, { value: value, loadChem: loadChem, transform: state.canmoderate || !!cfg.formulatransform, calculate: state.canmoderate || !!cfg.formulacalc, onChange: function (v) { value = v; } });
       okBtn.disabled = !editor;
       if (cfg.editorOnly) { var src = host.querySelector('textarea'); if (src) { src.focus(); } }
     }).catch(function () {
@@ -9491,7 +9520,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
   // angeklickte; danach t.html/t.text synchronisieren.
   function editFormulaIn(objEl, t, chip, range) {
     openFormulaDialog(chip ? chip.getAttribute('data-tex') : '', function (tex) {
-      loadKatex().then(function () {
+      loadMathFor(tex).then(function () {
         if (chip && chip.isConnected) {
           chip.setAttribute('data-tex', tex);
           fillMathChip(chip);

@@ -69,6 +69,21 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## Chemische Formeln im Formeleditor (0.179.0)
+
+Der Formeleditor hat einen fünften Reiter „Chemie“: Summenformeln, Ionen und Ladungen, Elektronen, Radikale,
+Oxidationszahlen, Isotope, Reaktions-, Gleichgewichts- und Mesomeriepfeile (auch mit Bedingung darüber),
+Aggregatzustände (s), (l), (g), (aq), Gas ↑ und Niederschlag ↓, Bindungsstriche und Kristallwasser. Geschrieben wird
+in der mhchem-Schreibweise: `\ce{2H2 + O2 -> 2H2O}` setzt die Zahlen hinter Elementen von selbst tief, `\ce{SO4^2-}`
+die Ladung hoch, `\pu{0,1 mol/L}` eine Größe mit Einheit. Steht die Schreibmarke nicht in einem `\ce{…}`, legen die
+Knöpfe eines an und bleiben darin, so dass man eine Gleichung Knopf für Knopf zusammensetzt.
+
+Die Erweiterung (mhchem für KaTeX, `js/vendor/katex/contrib/mhchem.min.js`, 33 kB, Apache 2.0) wird erst geladen,
+wenn eine Formel `\ce` oder `\pu` enthält: im Editor beim ersten Chemie-Knopf oder beim Öffnen einer solchen Formel,
+auf der Pinnwand, sobald eine Karte eine Chemie-Formel zeigt. Formeln ohne Chemie laden wie bisher nur KaTeX. Die
+Beschriftungen des Reiters kommen ohne die Erweiterung aus. Lässt sie sich nicht laden, zeigt der Editor das an und
+die übrigen Formeln erscheinen trotzdem.
+
 ## WordArt-Rahmen liegt genau um die Schrift (0.178.2)
 
 Der Rahmen einer WordArt saß je nach Vorlage 15 bis 50 Pixel neben der Schrift, oben und unten anders als links und

@@ -18,6 +18,15 @@
     <repository>https://github.com/KaTeX/KaTeX</repository>
   </library>
   <library>
+    <location>js/vendor/katex/contrib/mhchem.min.js</location>
+    <name>mhchem for KaTeX</name>
+    <description>Chemical formulas (\ce, \pu) in formulas; loaded only when a formula contains \ce or \pu.</description>
+    <version>3.3.0 (KaTeX 0.16.47)</version>
+    <license>Apache</license>
+    <licenseversion>2.0</licenseversion>
+    <repository>https://github.com/KaTeX/KaTeX/tree/main/contrib/mhchem</repository>
+  </library>
+  <library>
     <location>js/formeleditor/compute-engine.min.js</location>
     <name>Compute Engine (CortexJS)</name>
     <description>Algebra for the formula editor (expand, factor, simplify, solve); loaded only when "Umformen" is opened.</description>

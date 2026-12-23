@@ -29,6 +29,59 @@
     }
     return casPromise;
   }
+  /* ---------- Chemie (mhchem für KaTeX, Apache 2.0) ----------
+     \ce{…} (Summenformeln, Reaktionsgleichungen, Ionen, Zustände) und \pu{…}
+     (Größen mit Einheit). Die Erweiterung liegt unter vendor/katex/contrib und
+     wird erst geladen, wenn eine Formel \ce oder \pu enthält. Andere Ablage:
+     mount(..., { chemUrl }) oder global.FormelEditorChemUrl; eigener Lader:
+     mount(..., { loadChem: () => Promise }). */
+  const CHEM_RE = /\\(ce|pu)(?![A-Za-z])/;
+  const needsChem = (tex) => CHEM_RE.test(String(tex || ''));
+  let chemOk = false;
+  function chemReady() {
+    if (chemOk) return true;
+    const k = global.katex;
+    if (!k) return false;
+    try { k.renderToString('\\ce{H}', { throwOnError: true }); chemOk = true; } catch (_) { /* noch nicht da */ }
+    return chemOk;
+  }
+  let chemPromise = null;
+  function loadChem(url) {
+    if (chemReady()) return Promise.resolve();
+    url = url || global.FormelEditorChemUrl || (SELF_SRC ? SELF_SRC.replace(/[^/?#]*([?#].*)?$/, '../vendor/katex/contrib/mhchem.min.js') : '');
+    if (!url) return Promise.reject(new Error('chem'));
+    if (!chemPromise) {
+      chemPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = url;
+        const savedDefine = global.define;
+        if (savedDefine && savedDefine.amd) global.define = undefined;
+        const done = () => { if (savedDefine) global.define = savedDefine; };
+        sc.onload = () => { done(); if (chemReady()) resolve(); else reject(new Error('chem')); };
+        sc.onerror = () => { done(); reject(new Error('chem')); };
+        document.head.appendChild(sc);
+      }).catch((e) => { chemPromise = null; throw e; });
+    }
+    return chemPromise;
+  }
+  /* Steht pos innerhalb von \ce{…} bzw. \pu{…}? */
+  function inChem(src, pos) {
+    const re = /\\(?:ce|pu)\s*\{/g;
+    let m, inside = false;
+    while ((m = re.exec(src)) && m.index < pos) {
+      let depth = 1, i = m.index + m[0].length;
+      for (; i < src.length && depth > 0; i++) {
+        if (src[i] === '\\') { i++; continue; }
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}') depth--;
+      }
+      const end = depth === 0 ? i - 1 : src.length; // Position der schließenden Klammer
+      inside = pos >= m.index + m[0].length && pos <= end;
+      if (inside) break;
+    }
+    return inside;
+  }
+
   let ceInst = null;
   function casEngine() {
     if (!ceInst) ceInst = new global.ComputeEngine.ComputeEngine();
@@ -222,6 +275,46 @@
   [['sim', 'Ähnlich'], ['propto', 'Proportional zu'], ['ll', 'Viel kleiner'], ['gg', 'Viel größer'], ['perp', 'Senkrecht'], ['parallel', 'Parallel'],
     ['angle', 'Winkel'], ['mid', 'Teilt'], ['partial', 'Partielles d'], ['ell', 'Schreib-l'], ['hbar', 'h quer'], ['Re', 'Realteil'], ['Im', 'Imaginärteil'],
     ['aleph', 'Aleph'], ['prime', 'Strich']].forEach(([n, t]) => sym(n, '\\' + n, t));
+  // Chemie: die Beschriftungen kommen ohne \ce aus, damit mhchem erst mit der ersten Chemie-Formel lädt.
+  // kind 'chem': Text in mhchem-Schreibweise; steht die Schreibmarke nicht in \ce{…}, kommt \ce{…} drumherum.
+  def('ce', '\\mathrm{A_xB_y}', 'Neue chemische Formel oder Reaktionsgleichung: Zahlen hinter Elementen werden von selbst tiefgestellt (H2O), Ladungen hochgestellt (SO4^2-)', 'wrap', '\\ce{$S}');
+  def('pu', '\\mathrm{mol/L}', 'Größe mit Einheit, z. B. 0,1 mol/L oder 25 °C', 'wrap', '\\pu{$S}');
+  const chem = (id, l, t, tpl) => def(id, l, t, 'chem', tpl);
+  chem('cH2O', '\\mathrm{H_2O}', 'Wasser', 'H2O');
+  chem('cCO2', '\\mathrm{CO_2}', 'Kohlenstoffdioxid', 'CO2');
+  chem('cO2', '\\mathrm{O_2}', 'Sauerstoff', 'O2');
+  chem('cH2', '\\mathrm{H_2}', 'Wasserstoff', 'H2');
+  chem('cH3O', '\\mathrm{H_3O^+}', 'Oxoniumion', 'H3O+');
+  chem('cOH', '\\mathrm{OH^-}', 'Hydroxidion', 'OH-');
+  chem('cNaCl', '\\mathrm{NaCl}', 'Natriumchlorid', 'NaCl');
+  chem('cplus', '\\mathrm{X^{+}}', 'Einfach positiv geladen', '^+');
+  chem('cminus', '\\mathrm{X^{-}}', 'Einfach negativ geladen', '^-');
+  chem('c2plus', '\\mathrm{X^{2+}}', 'Zweifach positiv geladen', '^{2+}');
+  chem('c2minus', '\\mathrm{X^{2-}}', 'Zweifach negativ geladen', '^{2-}');
+  chem('ccharge', '\\mathrm{X^{n\\pm}}', 'Ladung eingeben', '^{$1}');
+  chem('celec', '\\mathrm{e^-}', 'Elektron', 'e-');
+  chem('crad', '\\mathrm{X^{\\bullet}}', 'Radikal (ungepaartes Elektron)', '^.');
+  chem('cox', '\\overset{+II}{\\mathrm{Fe}}', 'Oxidationszahl über dem Elementsymbol', '\\overset{$1}{$2}');
+  chem('ciso', '{}^{14}_{\\ 6}\\mathrm{C}', 'Isotop mit Massen- und Ordnungszahl', '^{$1}_{$2}$3');
+  chem('cto', '\\longrightarrow', 'Reaktionspfeil', ' -> ');
+  chem('cback', '\\longleftarrow', 'Pfeil nach links (Rückreaktion)', ' <- ');
+  chem('ceq', '\\rightleftharpoons', 'Gleichgewichtspfeil', ' <=> ');
+  chem('cmeso', '\\longleftrightarrow', 'Mesomeriepfeil', ' <-> ');
+  chem('ctoabove', '\\xrightarrow{\\Delta}', 'Reaktionspfeil mit Bedingung darüber (z. B. Δ, Katalysator)', ' ->[$1] ');
+  chem('ctoboth', '\\xrightarrow[\\text{unten}]{\\text{oben}}', 'Reaktionspfeil mit Text darüber und darunter', ' ->[$1][$2] ');
+  chem('cpl', '+', 'Plus zwischen Stoffen', ' + ');
+  chem('cs', '\\mathrm{(s)}', 'fest (solid)', '(s)');
+  chem('cl', '\\mathrm{(l)}', 'flüssig (liquid)', '(l)');
+  chem('cg', '\\mathrm{(g)}', 'gasförmig', '(g)');
+  chem('caq', '\\mathrm{(aq)}', 'in Wasser gelöst', '(aq)');
+  chem('cgas', '\\uparrow', 'entweicht als Gas', ' ^');
+  chem('cppt', '\\downarrow', 'fällt aus (Niederschlag)', ' v');
+  chem('cheat', '\\Delta', 'Wärme (Delta)', '\\Delta');
+  chem('cdH', '\\Delta H', 'Reaktionsenthalpie', '\\Delta H');
+  chem('csingle', '\\mathrm{C{-}C}', 'Einfachbindung', '-');
+  chem('cdouble', '\\mathrm{C{=}C}', 'Doppelbindung', '=');
+  chem('ctriple', '\\mathrm{C{\\equiv}C}', 'Dreifachbindung', '#');
+  chem('chyd', '\\mathrm{\\cdot\\,5\\,H_2O}', 'Kristallwasser (Punkt)', '*');
   B.partialsym = B.partial; // Alias, wird unter "Sonstiges" genutzt
 
   const TABS = [
@@ -250,6 +343,13 @@
       { cap: 'Beziehungen', items: ['sim', 'equiv', 'propto', 'll', 'gg', 'perp', 'parallel', 'angle', 'mid', 'neq'] },
       { cap: 'Akzente', items: ['vec', 'hat', 'bar', 'dotacc', 'tilde', 'overline', 'underline', 'arrowab'] },
       { cap: 'Sonstiges', items: ['partial', 'nabla', 'ell', 'hbar', 'Re', 'Im', 'aleph', 'prime', 'dots', 'cdots', 'vdots', 'ddots'] }
+    ] },
+    { id: 'chem', name: 'Chemie', groups: [
+      { cap: 'Formel', items: ['ce', 'pu', 'cH2O', 'cCO2', 'cO2', 'cH2', 'cH3O', 'cOH', 'cNaCl'] },
+      { cap: 'Ladung & Teilchen', items: ['cplus', 'cminus', 'c2plus', 'c2minus', 'ccharge', 'celec', 'crad', 'cox', 'ciso'] },
+      { cap: 'Reaktion', items: ['cpl', 'cto', 'cback', 'ceq', 'cmeso', 'ctoabove', 'ctoboth', 'cheat', 'cdH'] },
+      { cap: 'Zustand', items: ['cs', 'cl', 'cg', 'caq', 'cgas', 'cppt'] },
+      { cap: 'Bindungen', items: ['csingle', 'cdouble', 'ctriple', 'chyd'] }
     ] }
   ];
 
@@ -340,6 +440,7 @@
     const cache = { src: null, err: null };
     let raf = 0;
     let statusTimer = 0;
+    let chemWait = false, chemFailed = false;
 
     const takeSnap = () => ({ v: ta.value, a: ta.selectionStart, b: ta.selectionEnd, scopes: scopes.map((s) => Object.assign({}, s)) });
     const currentScope = (src) => (scopes.length ? scopes[scopes.length - 1] : { s: 0, e: src.length });
@@ -564,8 +665,17 @@
       const b = e.target.closest('.fe-rb');
       if (!b) return;
       closePop();
-      const d = B[b.dataset.id];
+      let d = B[b.dataset.id];
+      let wrapped = false;
+      if (d.kind === 'chem') {
+        // mhchem-Schreibweise: außerhalb von \ce{…} kommt \ce{…} drumherum
+        wrapped = !inChem(ta.value, Math.min(ta.selectionStart, ta.selectionEnd));
+        const tpl = wrapped ? '\\ce{' + d.tpl.trim() + '}' : d.tpl;
+        d = Object.assign({}, d, { kind: 'insert', tpl: tpl });
+      }
       const r = L.applyTemplate(ta.value, ta.selectionStart, ta.selectionEnd, d);
+      // ohne Lücke bleibt die Schreibmarke in \ce{…}, damit das Nächste dazukommt
+      if (wrapped && r.a === r.b && r.src[r.a - 1] === '}') { r.a--; r.b--; }
       commit(r.src, r.a, r.b, [r.edit]);
     });
 
@@ -603,6 +713,25 @@
         ok = ok && s.s >= 0 && s.e <= src.length && s.s <= s.e && (i === 0 || (s.s >= scopes[i - 1].s && s.e <= scopes[i - 1].e));
         return ok;
       });
+      if (needsChem(src) && !chemReady()) {
+        // Chemie-Erweiterung erst jetzt holen, danach neu zeichnen
+        pv.classList.add('is-stale');
+        errBox.hidden = true;
+        statusEl.textContent = 'Chemie wird geladen …';
+        if (!chemWait) {
+          chemWait = true;
+          (typeof o.loadChem === 'function' ? Promise.resolve(o.loadChem()) : loadChem(o.chemUrl)).then(() => {
+            chemWait = false; statusEl.textContent = ''; cache.src = null; update();
+          }, () => {
+            chemWait = false; chemFailed = true; statusEl.textContent = 'Chemie-Formeln konnten nicht geladen werden.';
+          });
+        }
+        if (!chemFailed) {
+          renderBlocks(src, a, b);
+          autoGrow();
+          return;
+        }
+      }
       if (cache.src !== src) {
         cache.src = src;
         cache.err = null;
@@ -1423,7 +1552,7 @@
     };
   }
 
-  global.FormelEditor = { mount, version: '1.0' };
+  global.FormelEditor = { mount, version: '1.1', needsChem, loadChem };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 
