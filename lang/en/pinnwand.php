@@ -227,6 +227,7 @@ $string['slide_anim_static'] = 'Visible from the start';
 $string['slide_anim_add'] = 'As next animation step';
 $string['slide_anim_step'] = 'Step';
 $string['step_cutout'] = 'Cut out';
+$string['cutout_onboard'] = 'Cut out right here on the board';
 $string['cutout_erase'] = 'Eraser';
 $string['cutout_restore'] = 'Restore';
 $string['cutout_rect'] = 'Rectangle';

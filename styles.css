@@ -1096,6 +1096,14 @@ svg.ic-board-ink-layer { overflow: visible; }
   display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s;
   z-index: 5;
 }
+.ic-cutout-toggle {
+  position: absolute; right: 22px; top: -10px; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid #fff; background: rgba(var(--ui-shade-rgb),.85); color: var(--ui-on-shade); padding: 0;
+  display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s;
+  z-index: 5; cursor: pointer;
+}
+.ic-cutout-toggle svg { width: 14px; height: 14px; }
+.ic-arrange-item:hover .ic-cutout-toggle, .ic-arrange-item.show-handles .ic-cutout-toggle { opacity: 1; }
 .ic-blend-toggle {
   position: absolute; left: -10px; bottom: -10px; z-index: 5; opacity: 0; transition: opacity .15s;
 }
