@@ -69,6 +69,24 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## Freistellen direkt auf der Pinnwand (0.180.0)
+
+Ein Foto auf der Pinnwand hat beim Überfahren oben rechts einen Radierer-Knopf „Direkt hier auf der Pinnwand
+freistellen“. Freigestellt wird dann auf dem Bild selbst, vor dem echten Hintergrund und den anderen Objekten der
+Pinnwand. Ein verschiebbarer Kontrollrahmen zeigt das Ergebnis vor einer wählbaren Kontrastfarbe (Schachbrett, Weiß,
+Schwarz, Grün, Magenta, eigene Farbe), ganz oder als Lupe; „Im Fenster“ wechselt in ein großes Fenster mit einem Abbild
+der Umgebung. Werkzeuge: Zauberstab (Ziehen ändert die Toleranz), Farbbereich, Pinsel, Rechteck, Ellipse, Pfad mit
+geraden Linien und Bézier (Innen behalten, Innen weg, Innen zurück), Stempel zum Nachmalen verschwundener Stellen,
+„Vom Rand“, Entfernen/Zurückholen, Umkehren, Rand hart oder weich, Kante verschieben, Rückgängig. Wurde gestempelt, wird
+das Bild mit den nachgemalten Stellen zum neuen Original (Entzerren, Drehen und Farbe sind darin enthalten). Gespeichert wird
+wie im Bild-Editor nicht-destruktiv (Original, Bearbeitung und Maske getrennt). Ältere Fotos ohne gespeichertes
+Original öffnen weiter den Bild-Editor.
+
+`js/freistellen.js` ist der gemeinsame Freistell-Kern von Collegare, Bento und Pinnwand (MIT, ohne Framework, wird erst
+beim ersten Freistellen per `<script>` nachgeladen). Die einzige Quelle liegt in Collegare
+(`client/public/freistellen/freistellen.js`); `scripts/freistellen-verteilen.sh` dort kopiert ihn hierher. Hier nicht von
+Hand ändern.
+
 ## Chemische Formeln im Formeleditor (0.179.0)
 
 Der Formeleditor hat einen fünften Reiter „Chemie“: Summenformeln, Ionen und Ladungen, Elektronen, Radikale,

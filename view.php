@@ -397,6 +397,7 @@ $config = [
         'slide_anim_add' => get_string('slide_anim_add', 'pinnwand'),
         'slide_anim_step' => get_string('slide_anim_step', 'pinnwand'),
         'step_cutout' => get_string('step_cutout', 'pinnwand'),
+        'cutout_onboard' => get_string('cutout_onboard', 'pinnwand'),
         'cutout_erase' => get_string('cutout_erase', 'pinnwand'),
         'cutout_restore' => get_string('cutout_restore', 'pinnwand'),
         'cutout_rect' => get_string('cutout_rect', 'pinnwand'),

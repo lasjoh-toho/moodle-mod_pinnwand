@@ -227,6 +227,7 @@ $string['slide_anim_static'] = 'Von Anfang an sichtbar';
 $string['slide_anim_add'] = 'Als nächsten Animationsschritt';
 $string['slide_anim_step'] = 'Schritt';
 $string['step_cutout'] = 'Freistellen';
+$string['cutout_onboard'] = 'Direkt hier auf der Pinnwand freistellen';
 $string['cutout_erase'] = 'Radierer';
 $string['cutout_restore'] = 'Wiederherstellen';
 $string['cutout_rect'] = 'Rechteck';

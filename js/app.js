@@ -3,6 +3,8 @@
   'use strict';
 
   var cfg = window.pinnwandConfig || {};
+  // Ordner dieses Skripts: dort liegt auch der gemeinsame Freistell-Kern (freistellen.js)
+  var SCRIPT_BASE = ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*(\?.*)?$/, '');
   var S = cfg.strings || {};
   var root = document.getElementById('pinnwand-app');
 
@@ -1344,7 +1346,7 @@
       im.src = url;
     });
   }
-  function loadPhotoForEditing(p) {
+  function loadPhotoForEditing(p, ready) {
     state.editingPhotoId = p.id;
     if (!p.origurl) {
       // Älteres Foto ohne Original: das aktuelle Bild wird zum Original.
@@ -1380,9 +1382,84 @@
         state.imgMask = m;
       }
       state.imgOrigStored = true;
+      if (ready) { ready(); return; }
       state.step = 'perspective';
       render();
-    }).catch(function () { alert(S.url_load_error); });
+    }).catch(function () { if (ready) { resetCaptureState(); } alert(S.url_load_error); });
+  }
+
+  // Freistellen direkt auf der Pinnwand (Wunsch Jo, 26. Dezember 2026): gemeinsamer Freistell-Kern (freistellen.js,
+  // MIT, dieselbe Datei wie in Collegare und Bento). Gearbeitet wird auf dem Bild vor dem echten Hintergrund, ein
+  // Kontrollrahmen zeigt das Ergebnis vor einer Kontrastfarbe. Gespeichert wird wie im Bild-Editor nicht-destruktiv:
+  // Original, Bearbeitung und Maske bleiben getrennt.
+  var freistellenLoading = null;
+  function loadFreistellen() {
+    if (window.AgFreistellen) { return Promise.resolve(window.AgFreistellen); }
+    if (!freistellenLoading) {
+      freistellenLoading = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = SCRIPT_BASE + 'freistellen.js?v=1.0.0';
+        s.charset = 'utf-8';
+        s.onload = function () { if (window.AgFreistellen) { resolve(window.AgFreistellen); } else { reject(new Error('freistellen')); } };
+        s.onerror = function () { freistellenLoading = null; reject(new Error('freistellen')); };
+        document.head.appendChild(s);
+      });
+    }
+    return freistellenLoading;
+  }
+  function cutoutOnBoard(p, imgEl) {
+    if (!p.origurl) { loadPhotoForEditing(p); return; } // ältere Fotos ohne Original: über den Bild-Editor
+    loadFreistellen().then(function (kern) {
+      loadPhotoForEditing(p, function () {
+        var colored = imgColored();
+        var mask = imgMaskFor(colored);
+        return kern.open({
+          src: colored.toDataURL('image/png'),
+          mask: mask ? mask.toDataURL('image/png') : undefined,
+          // die Pinnwand zeichnet bei Änderungen neu: der Kern holt sich dann das aktuelle Bild
+          target: function () { return document.querySelector('.ic-arrange-item[data-multikey="photo:' + p.id + '"] > img') || imgEl; },
+          trim: false,
+          theme: uiTheme
+        }).then(function (r) {
+          if (!r || !r.changed) { resetCaptureState(); return; }
+          return Promise.all([loadImageEl(r.mask), r.color ? loadImageEl(r.color) : Promise.resolve(null)]).then(function (imgs) {
+            var mi = imgs[0];
+            if (imgs[1]) {
+              // Klonstempel: nachgemalte Stellen machen das Bild zu einem neuen Original (Entzerren/Drehen/Farbe sind
+              // darin schon enthalten und fangen von vorn an)
+              var nc = document.createElement('canvas');
+              nc.width = colored.width; nc.height = colored.height;
+              nc.getContext('2d').drawImage(imgs[1], 0, 0, nc.width, nc.height);
+              state.sourceCanvas = nc;
+              imgResetPipeline();
+              state.fullSource = null;
+              state.imgOrigStored = false;
+              colored = imgColored();
+            }
+            var m = document.createElement('canvas');
+            m.width = colored.width; m.height = colored.height;
+            var mctx = m.getContext('2d');
+            mctx.imageSmoothingQuality = 'high';
+            mctx.drawImage(mi, 0, 0, m.width, m.height);
+            state.imgMask = m;
+            var payload = imgEditPayload(true);
+            var hires = imgHiresPayload();
+            return callAjax('mod_pinnwand_update_photo', {
+              cmid: cfg.cmid, photoid: p.id, imagedata: canvasDataUrl(imgFinal(), 0.88),
+              origdata: payload.origdata, maskdata: payload.maskdata, editdata: payload.editdata
+            }).then(function (res) {
+              if (hires.full || hires.orig || hires.thumb) { sendHires(p.id, hires.full, hires.orig, false, hires.thumb); } else { refreshPhotos(); }
+              p.url = res.url;
+              resetCaptureState();
+              render();
+            });
+          });
+        }).catch(function (e) {
+          resetCaptureState();
+          alert(S.error_save + ' (' + (e && e.message) + ')');
+        });
+      });
+    }, function () { loadPhotoForEditing(p); });
   }
 
   function goImgStep(step, noHistory) {
@@ -11171,6 +11248,14 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       blendWrap.addEventListener('click', function (ev) { ev.stopPropagation(); });
       item.appendChild(blendWrap);
 
+      // Freistellen direkt hier auf der Pinnwand (gemeinsamer Freistell-Kern)
+      if (!p.wordfielddata && !p.showingback && img) {
+        var cutBtn = el('button', { class: 'ic-cutout-toggle', type: 'button', title: S.cutout_onboard || S.step_cutout }, [icon('eraser')]);
+        cutBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+        cutBtn.addEventListener('click', function (ev) { ev.stopPropagation(); cutoutOnBoard(p, img); });
+        item.appendChild(cutBtn);
+      }
+
       // Zum Roten Faden hinzufügen - nur während das Faden-Panel offen ist,
       // um die Pinnwand im Normalfall nicht zusätzlich zu überladen.
       if (state.threadPanelOpen && state.canusethreads) {
@@ -11213,7 +11298,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       // Handles (Größe/Rotation) nur bei Hover (Maus) bzw. nach Antippen
       // (Touch) einblenden - siehe .ic-arrange-item.show-handles in CSS.
       item.addEventListener('click', function (ev) {
-        if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle')) { return; }
+        if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle')) { return; }
         item.classList.toggle('show-handles');
       });
 
@@ -14602,7 +14687,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     function point(ev) { var t = ev.touches ? ev.touches[0] : ev; return { x: t.clientX, y: t.clientY }; }
     function down(ev) {
       if (ev.target.classList.contains('ic-resize')) { return; }
-      if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle')) { return; }
+      if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle')) { return; }
       if (state.boardDrawMode) { return; }
       dragging = true; totalDelta = 0;
       var p = point(ev);
