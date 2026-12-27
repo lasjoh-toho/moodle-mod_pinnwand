@@ -1398,7 +1398,7 @@
     if (!freistellenLoading) {
       freistellenLoading = new Promise(function (resolve, reject) {
         var s = document.createElement('script');
-        s.src = SCRIPT_BASE + 'freistellen.js?v=1.0.0';
+        s.src = SCRIPT_BASE + 'freistellen.js?v=1.1.0';
         s.charset = 'utf-8';
         s.onload = function () { if (window.AgFreistellen) { resolve(window.AgFreistellen); } else { reject(new Error('freistellen')); } };
         s.onerror = function () { freistellenLoading = null; reject(new Error('freistellen')); };
@@ -1406,6 +1406,15 @@
       });
     }
     return freistellenLoading;
+  }
+  /** Platz für die Freistell-Werkzeuge: rechts unter der Kopfleiste, so breit wie die Seitenleisten */
+  function cutoutSide() {
+    var bar = document.querySelector('.ic-sidebar-toggle-bar');
+    var host = bar && bar.parentElement;
+    if (!host) return null;
+    var r = host.getBoundingClientRect();
+    var w = Math.max(240, Math.min(state.sidebarWidth || 260, r.width / 3));
+    return { left: r.right - w, top: r.top + 48, width: w, height: r.height - 48 };
   }
   function cutoutOnBoard(p, imgEl) {
     if (!p.origurl) { loadPhotoForEditing(p); return; } // ältere Fotos ohne Original: über den Bild-Editor
@@ -1419,6 +1428,9 @@
           // die Pinnwand zeichnet bei Änderungen neu: der Kern holt sich dann das aktuelle Bild
           target: function () { return document.querySelector('.ic-arrange-item[data-multikey="photo:' + p.id + '"] > img') || imgEl; },
           trim: false,
+          // Kontrollrahmen und Einstellungen rechts als Streifen wie die Seitenleisten, nicht oben über der Kopfleiste
+          // (Jo, 27. Dezember 2026; der endgültige Platz ist noch offen, nur hier anpassen)
+          side: cutoutSide,
           theme: uiTheme
         }).then(function (r) {
           if (!r || !r.changed) { resetCaptureState(); return; }
