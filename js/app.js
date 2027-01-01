@@ -4322,7 +4322,12 @@
     { id: 'pattern-yellow', label: 'Pattern Yellow', fillColor: '#ff0', stroke: '#000', strokeWidth: 1, scaleY: 1.25, extrudeColor: '#999', extrudeSteps: 4 },
     { id: 'dark-green-extrude', label: 'Dark Green Extrude', fillColor: '#0f3a1a', scaleY: 1.75, rotate: -7, extrudeColor: '#000800', extrudeSteps: 14 },
     { id: 'deep-3d-shadow', label: 'Deep 3D Shadow', fillColor: '#fff', font: 'Impact,sans-serif', scaleY: 1.25, skewY: 15, rotate: -3, extrudeColor: '#2c2d23', extrudeSteps: 18 },
-    { id: 'fire-extrude', label: 'Fire Extrude', fillGradient: 'linear-gradient(135deg,#fee601 0%,#fe4201 100%)', font: 'Impact,sans-serif', scaleY: 1.5, skewY: -8, rotate: -3, extrudeColor: '#813300', extrudeSteps: 12 }
+    { id: 'fire-extrude', label: 'Fire Extrude', fillGradient: 'linear-gradient(135deg,#fee601 0%,#fe4201 100%)', font: 'Impact,sans-serif', scaleY: 1.5, skewY: -8, rotate: -3, extrudeColor: '#813300', extrudeSteps: 12 },
+    // Unsichtbare "Vorlage" für 3D/Tiefe ohne gewählte Vorlage: Farbe,
+    // Verlauf, Kontur und Schatten bleiben die eigenen des Textes, nur die
+    // 3D-Regler (Tiefe, Drehung, Neigung, Höhe, Leuchten) wirken zusätzlich.
+    // Taucht nicht in der Vorlagenauswahl auf.
+    { id: 'plain', label: '', plain: true, hidden: true, extrudeColor: '#555', extrudeSteps: 0 }
   ];
   // Baut CSS für eine WordArt-Vorlage bzw. individuell eingestellte
   // Werte (t.rotate/skewY/scaleY/extrudeSteps/extrudeColor/wordartGlow*)
@@ -4631,6 +4636,25 @@
     var skewFromRotY = Math.sin(radY) * 12; // Grad-Näherung der Y-Rotations-Scherung
     var css = 'display:inline-block;transform:' + (isPrimary ? '' : 'translate(-50%,-50%) ') +
       'skewY(' + (skewY + skewFromRotY).toFixed(2) + 'deg) scaleX(' + scaleX.toFixed(3) + ') scaleY(' + scaleY + ') rotate(' + rotate + 'deg);';
+    if (style.plain) {
+      // Eigene Gestaltung des Textes behalten, 3D-Effekte dazulegen.
+      var base = computeStyle1Css(t, fallbackColor);
+      if (t.fillGradient && t.fillGradient.length >= 2) {
+        // Verlauf per background-clip: Tiefe als drop-shadow darunter.
+        var pDrops = [];
+        for (var pj = 0; pj < Math.round(extrudeSteps * 0.8); pj++) { pDrops.push('drop-shadow(' + unit(1) + ' ' + unit(1) + ' 0 ' + extrudeColor + ')'); }
+        if (t.wordartGlow) { pDrops.push('drop-shadow(0 0 ' + unit(t.wordartGlow / 2) + ' ' + (t.wordartGlowColor || '#fff') + ')'); }
+        return css + base + (pDrops.length ? 'filter:' + pDrops.join(' ') + ';' : '');
+      }
+      var baseShadow = (base.match(/text-shadow:([^;]*);/) || [])[1];
+      css += base.replace(/text-shadow:[^;]*;/, '');
+      var pShadows = [];
+      if (baseShadow) { pShadows.push(baseShadow); }
+      for (var pi = extrudeSteps; pi >= 1; pi--) { pShadows.push(unit(pi * 0.8) + ' ' + unit(pi * 0.8) + ' 0 ' + extrudeColor); }
+      if (t.wordartGlow) { pShadows.push('0 0 ' + unit(t.wordartGlow) + ' ' + (t.wordartGlowColor || '#fff'), '0 0 ' + unit(t.wordartGlow / 2) + ' ' + (t.wordartGlowColor || '#fff')); }
+      if (pShadows.length) { css += 'text-shadow:' + pShadows.join(',') + ';'; }
+      return css;
+    }
     if (style.fillGradient) {
       css += 'background-image:' + style.fillGradient + ';-webkit-background-clip:text;background-clip:text;color:transparent;';
     } else {
@@ -7928,6 +7952,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
         function buildWordartPicker(content) {
             var wordartRow = el('div', { class: 'ic-textframe-wordart-row' });
             WORDART_STYLES.forEach(function (w) {
+              if (w.hidden) { return; }
               var previewSvg = buildWordartGradientSvg({ wordartStyle: w.id, size: 28 }, w.label, resolveFontCss('sans'), true);
               var wb = el('button', {
                 class: 'ic-wordart-preset-btn' + ((active.wordartStyle || 'none') === w.id ? ' active' : ''),
@@ -7972,8 +7997,10 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
           formBox.appendChild(inlinePicker);
         }
 
-        if (active.wordartStyle && active.wordartStyle !== 'none') {
-          var activeWStyle = WORDART_STYLES.filter(function (w) { return w.id === active.wordartStyle; })[0] || {};
+        // 3D und Tiefe gleich anbieten, auch ohne Vorlage: der erste
+        // Regler-Schritt setzt dann die unsichtbare Vorlage "plain".
+        {
+          var activeWStyle = WORDART_STYLES.filter(function (w) { return w.id === (active.wordartStyle && active.wordartStyle !== 'none' ? active.wordartStyle : 'plain'); })[0] || {};
           formBox.appendChild(el('div', { class: 'ic-textframe-label' }, [S.wordart_3d_title]));
           // Jeder Regler mit einem kleinen Bild, das zeigt, WAS gedreht/
           // verändert wird, plus Kurzbeschriftung - vorher standen dort nur
@@ -7995,6 +8022,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
             head.appendChild(el('span', { class: 'ic-w3d-caption' }, [shortLabel]));
             cell.appendChild(head);
             var stepper = numberStepper(active[key] != null ? active[key] : (activeWStyle[key] != null ? activeWStyle[key] : def), min, max, step, step < 1 ? 2 : 0, function (v) {
+              if (!active.wordartStyle || active.wordartStyle === 'none') { active.wordartStyle = 'plain'; }
               active[key] = v; reapplyTextStyle();
             });
             cell.appendChild(stepper);
@@ -8020,7 +8048,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
           if (state.effectsPickerKey === 'extrudeColor') {
             var extrudeColorContainer = el('div', {});
             formBox.appendChild(extrudeColorContainer);
-            function applyExtrudeColor(color) { active.extrudeColor = color; noteRecentColor(color); reapplyTextStyle(); }
+            function applyExtrudeColor(color) { if (!active.wordartStyle || active.wordartStyle === 'none') { active.wordartStyle = 'plain'; } active.extrudeColor = color; noteRecentColor(color); reapplyTextStyle(); }
             if (state.colorTab === 'wheel') { buildColorWheel(extrudeColorContainer, active.extrudeColor || activeWStyle.extrudeColor, applyExtrudeColor); }
             else { buildBigColorPalette(extrudeColorContainer, active.extrudeColor || activeWStyle.extrudeColor, null, applyExtrudeColor, null); }
           }
