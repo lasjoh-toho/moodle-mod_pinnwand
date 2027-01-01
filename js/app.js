@@ -1189,6 +1189,7 @@
     state.cornersSrc = null;
     state.imgGeo = { rot: 0, mirror: false };
     state.colorSettings = { brightness: 0, contrast: 0, saturation: 0, grayscale: false };
+    state.imgFilter = null;
     state.imgMask = null;
     state.imgCache = {};
     state.imgHistory = [];
@@ -1244,8 +1245,21 @@
       applyColorAdjust(src, dst, state.colorSettings);
       ctx.putImageData(dst, 0, 0);
     }
+    state.imgCache.base = out;
+    out = imgFiltered(out);
     state.imgCache.colored = out;
     return out;
+  }
+  /** Stand vor dem Bildfilter (entzerrt, gedreht, Farbe): davon geht das Filterfenster aus */
+  function imgUnfiltered() {
+    imgColored();
+    return state.imgCache.base;
+  }
+  /** Bildfilter aus dem Layout-Editor von Collegare (gemeinsamer Bildfilter-Kern, bildfilter.js), gleiche Größe */
+  function imgFiltered(c) {
+    var fx = state.imgFilter;
+    if (!fx || !window.AgBildfilter || !window.AgBildfilter.active(fx)) { return c; }
+    try { return window.AgBildfilter.render(c, fx); } catch (e) { return c; }
   }
   function imgMaskFor(c) {
     if (state.imgMask && (state.imgMask.width !== c.width || state.imgMask.height !== c.height)) { state.imgMask = null; }
@@ -1284,6 +1298,7 @@
         applyColorAdjust(d, o, state.colorSettings);
         ctx.putImageData(o, 0, 0);
       }
+      c = imgFiltered(c);
       var mask = imgMaskFor(imgColored());
       if (mask) {
         var out = imgCopy(c);
@@ -1335,7 +1350,7 @@
     return {
       origdata: state.imgOrigStored ? '' : canvasDataUrl(state.sourceCanvas, 0.92),
       maskdata: maskData,
-      editdata: JSON.stringify({ v: 1, corners: state.cornersSrc || null, geo: state.imgGeo || { rot: 0, mirror: false }, color: state.colorSettings || null })
+      editdata: JSON.stringify({ v: 1, corners: state.cornersSrc || null, geo: state.imgGeo || { rot: 0, mirror: false }, color: state.colorSettings || null, fx: state.imgFilter || null })
     };
   }
   function loadImageEl(url) {
@@ -1354,7 +1369,10 @@
         .catch(function () { alert(S.url_load_error); });
       return;
     }
-    Promise.all([loadImageEl(p.origurl), p.maskurl ? loadImageEl(p.maskurl) : Promise.resolve(null)]).then(function (res) {
+    // mit Bildfilter: erst den Filter-Kern laden, sonst ginge der Filter beim Speichern verloren
+    var needsFilter = /"fx":\{/.test(p.editdata || '');
+    Promise.all([loadImageEl(p.origurl), p.maskurl ? loadImageEl(p.maskurl) : Promise.resolve(null),
+      needsFilter ? loadBildfilter().catch(function () { return null; }) : null]).then(function (res) {
       var im = res[0];
       // Original in voller Auflösung: zum Bearbeiten auf die Arbeitsgröße
       // verkleinern (wie bei der Aufnahme), die volle Fassung für das
@@ -1374,6 +1392,7 @@
         if (ed.corners && ed.corners.length === 4) { state.cornersSrc = ed.corners; }
         if (ed.geo) { state.imgGeo = { rot: (ed.geo.rot || 0) % 4, mirror: !!ed.geo.mirror }; }
         if (ed.color) { state.colorSettings = ed.color; }
+        if (ed.fx && typeof ed.fx === 'object') { state.imgFilter = ed.fx; }
       }
       if (res[1]) {
         var m = document.createElement('canvas');
@@ -1398,7 +1417,7 @@
     if (!freistellenLoading) {
       freistellenLoading = new Promise(function (resolve, reject) {
         var s = document.createElement('script');
-        s.src = SCRIPT_BASE + 'freistellen.js?v=1.0.0';
+        s.src = SCRIPT_BASE + 'freistellen.js?v=1.1.0';
         s.charset = 'utf-8';
         s.onload = function () { if (window.AgFreistellen) { resolve(window.AgFreistellen); } else { reject(new Error('freistellen')); } };
         s.onerror = function () { freistellenLoading = null; reject(new Error('freistellen')); };
@@ -1406,6 +1425,15 @@
       });
     }
     return freistellenLoading;
+  }
+  /** Platz für die Freistell-Werkzeuge: rechts unter der Kopfleiste, so breit wie die Seitenleisten */
+  function cutoutSide() {
+    var bar = document.querySelector('.ic-sidebar-toggle-bar');
+    var host = bar && bar.parentElement;
+    if (!host) return null;
+    var r = host.getBoundingClientRect();
+    var w = Math.max(240, Math.min(state.sidebarWidth || 260, r.width / 3));
+    return { left: r.right - w, top: r.top + 48, width: w, height: r.height - 48 };
   }
   function cutoutOnBoard(p, imgEl) {
     if (!p.origurl) { loadPhotoForEditing(p); return; } // ältere Fotos ohne Original: über den Bild-Editor
@@ -1419,6 +1447,9 @@
           // die Pinnwand zeichnet bei Änderungen neu: der Kern holt sich dann das aktuelle Bild
           target: function () { return document.querySelector('.ic-arrange-item[data-multikey="photo:' + p.id + '"] > img') || imgEl; },
           trim: false,
+          // Kontrollrahmen und Einstellungen rechts als Streifen wie die Seitenleisten, nicht oben über der Kopfleiste
+          // (Jo, 27. Dezember 2026; der endgültige Platz ist noch offen, nur hier anpassen)
+          side: cutoutSide,
           theme: uiTheme
         }).then(function (r) {
           if (!r || !r.changed) { resetCaptureState(); return; }
@@ -1442,18 +1473,95 @@
             mctx.imageSmoothingQuality = 'high';
             mctx.drawImage(mi, 0, 0, m.width, m.height);
             state.imgMask = m;
-            var payload = imgEditPayload(true);
-            var hires = imgHiresPayload();
-            return callAjax('mod_pinnwand_update_photo', {
-              cmid: cfg.cmid, photoid: p.id, imagedata: canvasDataUrl(imgFinal(), 0.88),
-              origdata: payload.origdata, maskdata: payload.maskdata, editdata: payload.editdata
-            }).then(function (res) {
-              if (hires.full || hires.orig || hires.thumb) { sendHires(p.id, hires.full, hires.orig, false, hires.thumb); } else { refreshPhotos(); }
-              p.url = res.url;
-              resetCaptureState();
-              render();
-            });
+            return saveBoardPhotoEdit(p);
           });
+        }).catch(function (e) {
+          resetCaptureState();
+          alert(S.error_save + ' (' + (e && e.message) + ')');
+        });
+      });
+    }, function () { loadPhotoForEditing(p); });
+  }
+
+  /** Speichert die Bearbeitung eines Fotos, das direkt auf der Pinnwand geändert wurde (Freistellen, Bildfilter) */
+  function saveBoardPhotoEdit(p) {
+    var payload = imgEditPayload(true);
+    var hires = imgHiresPayload();
+    return callAjax('mod_pinnwand_update_photo', {
+      cmid: cfg.cmid, photoid: p.id, imagedata: canvasDataUrl(imgFinal(), 0.88),
+      origdata: payload.origdata, maskdata: payload.maskdata, editdata: payload.editdata
+    }).then(function (res) {
+      if (hires.full || hires.orig || hires.thumb) { sendHires(p.id, hires.full, hires.orig, false, hires.thumb); } else { refreshPhotos(); }
+      p.url = res.url;
+      p.editdata = payload.editdata;
+      resetCaptureState();
+      render();
+    });
+  }
+
+  // Bildfilter direkt auf der Pinnwand (Wunsch Jo, 1. Januar 2027: „Filter aus Broschüre bitte auch in slides und
+  // Pinnwand“): gemeinsamer Bildfilter-Kern (bildfilter.js, MIT, dieselbe Datei wie in Collegare und Bento).
+  // Der Filter ist ein Schritt der nicht-destruktiven Bearbeitung (editdata.fx, nach Entzerren/Drehen/Farbe, vor
+  // der Freistellmaske); erneutes Bearbeiten startet wie immer vom Original.
+  var bildfilterLoading = null;
+  function loadBildfilter() {
+    if (window.AgBildfilter) { return Promise.resolve(window.AgBildfilter); }
+    if (!bildfilterLoading) {
+      bildfilterLoading = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = SCRIPT_BASE + 'bildfilter.js?v=1.0.0';
+        s.charset = 'utf-8';
+        s.onload = function () { if (window.AgBildfilter) { resolve(window.AgBildfilter); } else { reject(new Error('bildfilter')); } };
+        s.onerror = function () { bildfilterLoading = null; reject(new Error('bildfilter')); };
+        document.head.appendChild(s);
+      });
+    }
+    return bildfilterLoading;
+  }
+  /** Filter des Fotos (aus editdata) oder null – z. B. für ein Kontextmenü */
+  function photoFilterOf(p) {
+    var ed = null;
+    try { ed = p && p.editdata ? JSON.parse(p.editdata) : null; } catch (e) { ed = null; }
+    return ed && ed.fx && typeof ed.fx === 'object' && ed.fx.mode !== undefined && (ed.fx.mode !== 'none' || Object.keys(ed.fx).length > 1) ? ed.fx : null;
+  }
+  function filterOnBoard(p, imgEl) {
+    if (!p.origurl) { loadPhotoForEditing(p); return; } // ältere Fotos ohne Original: über den Bild-Editor
+    loadBildfilter().then(function (kern) {
+      loadPhotoForEditing(p, function () {
+        var base = imgUnfiltered();
+        var mask = imgMaskFor(imgColored());
+        var shown = function () { return document.querySelector('.ic-arrange-item[data-multikey="photo:' + p.id + '"] > img') || imgEl; };
+        var before = shown() && shown().src;
+        var seq = 0;
+        return kern.open({
+          src: base.toDataURL('image/png'),
+          fx: state.imgFilter || undefined,
+          side: cutoutSide,
+          theme: uiTheme,
+          title: S.filter_title || 'Bildfilter',
+          // Vorschau gleich auf der Pinnwand, mit der Freistellmaske
+          preview: function (url) {
+            var my = ++seq;
+            var im = shown();
+            if (!im) { return; }
+            if (!url) { if (before) { im.src = before; } return; }
+            if (!mask) { im.src = url; return; }
+            loadImageEl(url).then(function (fi) {
+              if (my !== seq) { return; }
+              var c = document.createElement('canvas');
+              c.width = mask.width; c.height = mask.height;
+              var g = c.getContext('2d');
+              g.drawImage(fi, 0, 0, c.width, c.height);
+              g.globalCompositeOperation = 'destination-in';
+              g.drawImage(mask, 0, 0);
+              im.src = c.toDataURL('image/png');
+            });
+          }
+        }).then(function (r) {
+          if (!r) { var im = shown(); if (im && before) { im.src = before; } resetCaptureState(); return; }
+          state.imgFilter = kern.active(r.fx) ? r.fx : null;
+          imgInvalidate();
+          return saveBoardPhotoEdit(p);
         }).catch(function (e) {
           resetCaptureState();
           alert(S.error_save + ' (' + (e && e.message) + ')');
@@ -9854,6 +9962,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
   // simpler Buchstabe, genau wie im Original.
   var ICON_SVG = {
     pen: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+    imgfilter: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><circle cx="15.5" cy="8.5" r=".8" fill="currentColor"/><circle cx="17" cy="12" r="1.1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/></svg>',
     eraser: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H8l-6-6a2 2 0 0 1 0-2.8l8-8a2 2 0 0 1 2.8 0l7 7a2 2 0 0 1 0 2.8L13 20"/><path d="M6 13l6 6"/></svg>',
     clone: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     search: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
@@ -11282,6 +11391,11 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
         cutBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
         cutBtn.addEventListener('click', function (ev) { ev.stopPropagation(); cutoutOnBoard(p, img); });
         item.appendChild(cutBtn);
+        var hasFx = !!photoFilterOf(p);
+        var fxBtn = el('button', { class: 'ic-filter-toggle' + (hasFx ? ' is-on' : ''), type: 'button', title: S.filter_onboard || 'Bildfilter' }, [icon('imgfilter')]);
+        fxBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+        fxBtn.addEventListener('click', function (ev) { ev.stopPropagation(); filterOnBoard(p, img); });
+        item.appendChild(fxBtn);
       }
 
       // Zum Roten Faden hinzufügen - nur während das Faden-Panel offen ist,
@@ -11326,7 +11440,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       // Handles (Größe/Rotation) nur bei Hover (Maus) bzw. nach Antippen
       // (Touch) einblenden - siehe .ic-arrange-item.show-handles in CSS.
       item.addEventListener('click', function (ev) {
-        if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle')) { return; }
+        if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle, .ic-filter-toggle')) { return; }
         item.classList.toggle('show-handles');
       });
 
@@ -14915,7 +15029,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     function point(ev) { var t = ev.touches ? ev.touches[0] : ev; return { x: t.clientX, y: t.clientY }; }
     function down(ev) {
       if (ev.target.classList.contains('ic-resize')) { return; }
-      if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle')) { return; }
+      if (ev.target.closest && ev.target.closest('.ic-pin-toggle, .ic-thread-add-toggle, .ic-blend-toggle, .ic-cutout-toggle, .ic-filter-toggle')) { return; }
       if (state.boardDrawMode) { return; }
       dragging = true; totalDelta = 0;
       var p = point(ev);

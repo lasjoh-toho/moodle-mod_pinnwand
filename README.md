@@ -87,6 +87,18 @@ beim ersten Freistellen per `<script>` nachgeladen). Die einzige Quelle liegt in
 (`client/public/freistellen/freistellen.js`); `scripts/freistellen-verteilen.sh` dort kopiert ihn hierher. Hier nicht von
 Hand ändern.
 
+## Bildfilter auf der Pinnwand (0.181.0)
+
+Neben dem Freistellen-Knopf eines Fotos öffnet ein zweiter Knopf die Bildfilter aus dem Layout-Editor von Collegare:
+Tonwerte, Helligkeitsverlauf, Abwedeln/Nachbelichten, Schärfe und die Filter Graustufen, Tontrennung, Schwellwert,
+Dither (Streuung, Atkinson, Muster), Rastern (Punkte, Linien) und Xerox, mit Rastergröße, Winkel und Druckfarbe. Die
+Einstellungen stehen rechts in der Seitenleiste, die Vorschau gleich auf der Pinnwand. Der Filter ist ein Schritt der
+nicht-destruktiven Bearbeitung (`editdata.fx`, nach Entzerren, Drehen und Farbe, vor der Freistellmaske); das Original
+bleibt, der Filter lässt sich ändern oder mit „Ohne“ entfernen. Ein Foto mit Filter hat einen grünen Knopf.
+
+`js/bildfilter.js` ist der gemeinsame Bildfilter-Kern (MIT, gleiche Regeln wie `js/freistellen.js`: einzige Quelle
+`client/public/bildfilter/bildfilter.js` in Collegare, `scripts/bildfilter-verteilen.sh` kopiert ihn hierher).
+
 ## Chemische Formeln im Formeleditor (0.179.0)
 
 Der Formeleditor hat einen fünften Reiter „Chemie“: Summenformeln, Ionen und Ladungen, Elektronen, Radikale,
