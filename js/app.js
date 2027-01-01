@@ -12643,6 +12643,206 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
       var pt = screenToCanvas(ev.clientX, ev.clientY);
       placeStreamPhoto(photoid, pt.x - 100, pt.y - 100, mine);
     });
+
+    // Kontextmenü (Collegare, Wunsch Jo 1.1.2027): Rechtsklick auf ein Objekt
+    // zeigt Kopieren/Ausschneiden/Einfügen, „Auf Objekt zoomen“, Reihenfolge,
+    // Bearbeiten und die angewendeten Filter mit „Zu den Einstellungen“;
+    // Rechtsklick auf die leere Fläche zeigt Einfügen, Alles zeigen und den
+    // Hintergrund mit seinen Filtern.
+    // Rechte Maustaste startet kein Verschieben: sonst wertet das Objekt das Loslassen
+    // beim Klick ins Menü als Klick und öffnet die Galerie.
+    wrap.addEventListener('mousedown', function (ev) {
+      if (ev.button === 2 && !state.boardDrawMode) { ev.stopPropagation(); }
+    }, true);
+    wrap.addEventListener('contextmenu', function (ev) {
+      if (state.boardDrawMode) { return; }
+      var t0 = ev.target;
+      if (t0.closest && t0.closest('input, textarea, [contenteditable="true"]')) { return; }
+      ev.preventDefault();
+      var hit = t0.closest && t0.closest('[data-multikey], [data-frameslide]');
+      var key = hit ? (hit.getAttribute('data-multikey') || ('frame:' + hit.getAttribute('data-frameslide'))) : null;
+      openBoardContextMenu(key, ev.clientX, ev.clientY);
+    });
+
+    function boardZSpan() {
+      var zs = [];
+      state.photos.forEach(function (o) { if (o.boardplaced && (o.boardid || 0) === (state.currentBoard || 0)) { zs.push(o.canvasz || 0); } });
+      var ot = ownThread();
+      (ot ? ot.items : []).forEach(function (o) { if (o.itemtype === 'frame' && (o.boardid || 0) === (state.currentBoard || 0)) { zs.push(o.framez || 0); } });
+      return { min: zs.length ? Math.min.apply(null, zs) : 0, max: zs.length ? Math.max.apply(null, zs) : 0 };
+    }
+    function photoFilters(p) {
+      var out = [];
+      // Bildfilter aus dem gemeinsamen Kern (eigener Zweig, nur wenn schon eingebaut)
+      var bfx = typeof photoFilterOf === 'function' ? photoFilterOf(p) : null;
+      if (bfx) {
+        var desc = window.AgBildfilter && window.AgBildfilter.describe ? window.AgBildfilter.describe(bfx) : '';
+        out.push(desc || S.ctx_filters);
+      }
+      if (p.blendmode) {
+        var m = BLEND_MODES().filter(function (b) { return b.value === p.blendmode; })[0];
+        out.push(S.blend_mode + ': ' + (m ? m.label : p.blendmode));
+      }
+      return out;
+    }
+    function backgroundFilters() {
+      var bg = curBackground();
+      var out = [];
+      if (bg.brightness != null && bg.brightness !== 100) { out.push(S.brightness + ' ' + bg.brightness + ' %'); }
+      if (bg.saturation != null && bg.saturation !== 100) { out.push(S.saturation + ' ' + bg.saturation + ' %'); }
+      if (bg.invert) { out.push(S.slide_bg_invert + ' ' + bg.invert + ' %'); }
+      var fo = bgFx(bg) || {};
+      if (fo.blur) { out.push(S.slide_bg_blur + ' ' + fo.blur + ' px'); }
+      return out;
+    }
+    function copyPhotoToClipboard(p) {
+      var node = canvas.querySelector('[data-multikey="photo:' + p.id + '"]');
+      var img = node && node.querySelector('img');
+      var src = img ? new URL(img.getAttribute('src'), location.href).href : '';
+      var text = p.wordfielddata && node ? (node.innerText || '').trim() : (p.sourcetitle || '');
+      var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+      var html = (src ? '<img src="' + esc(src) + '" alt="' + esc(p.sourcetitle || '') + '">' : '') +
+        (text ? '<p>' + esc(text).replace(/\n/g, '<br>') + '</p>' : '');
+      var done = false;
+      function onCopy(e) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', text || src);
+        if (html) { e.clipboardData.setData('text/html', html); }
+        done = true;
+      }
+      document.addEventListener('copy', onCopy, true);
+      try { document.execCommand('copy'); } catch (e) { /* unten */ }
+      document.removeEventListener('copy', onCopy, true);
+      if (!done && navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text || src).catch(function () {}); }
+      state.boardCutPhoto = null;
+    }
+    function takeOffBoard(p) {
+      return callAjax('mod_pinnwand_set_photo_hidden', { cmid: cfg.cmid, photoid: p.id, hidden: true }).then(function () {
+        p.hiddenfromboard = true;
+        p.boardplaced = false;
+        loadStreamPhotos();
+        render();
+      });
+    }
+    function setZ(p, isFrame, z) {
+      if (isFrame) {
+        p.framez = z;
+        callAjax('mod_pinnwand_update_thread_frame', {
+          cmid: cfg.cmid, itemid: p.id, framex: p.framex, framey: p.framey, framew: p.framew, frameh: p.frameh, framerot: p.framerot || 0, framez: z
+        }).catch(function () {});
+      } else {
+        p.canvasz = z;
+        persistLayout(p);
+      }
+      render();
+    }
+    function pasteAt(clientX, clientY) {
+      var cut = state.boardCutPhoto;
+      if (!cut) { studyToast(S.ctx_nothing); return; }
+      var pt = screenToCanvas(clientX, clientY);
+      var ph = state.photos.filter(function (o) { return o.id === cut; })[0];
+      var w = ph ? ph.canvasw : 200;
+      callAjax('mod_pinnwand_set_photo_hidden', { cmid: cfg.cmid, photoid: cut, hidden: false }).then(function () {
+        return callAjax('mod_pinnwand_update_layout', {
+          cmid: cfg.cmid, photoid: cut, x: Math.round(pt.x - w / 2), y: Math.round(pt.y - w * 0.375), w: w, rot: 0,
+          z: boardZSpan().max + 1, boardid: state.currentBoard
+        });
+      }).then(function () {
+        state.boardCutPhoto = null;
+        state.streamPhotos = state.streamPhotos.filter(function (o) { return o.id !== cut; });
+        refreshPhotos().then(render);
+      });
+    }
+    function openBoardContextMenu(key, clientX, clientY) {
+      var old = document.getElementById('ic-ctx-menu');
+      if (old) { old.remove(); }
+      var menu = el('div', { class: 'ic-sort-menu ic-ctx-menu', id: 'ic-ctx-menu', role: 'menu' });
+      function item(label, fn, opts) {
+        opts = opts || {};
+        var b = el('button', { class: 'ic-btn ic-mini-btn ic-btn-ghost ic-ctx-item', type: 'button', role: 'menuitem' }, [
+          el('span', { class: 'ic-ctx-label' }, [label]),
+          opts.keys ? el('span', { class: 'ic-ctx-keys' }, [opts.keys]) : ''
+        ]);
+        if (opts.disabled) { b.disabled = true; }
+        b.addEventListener('click', function (e) { e.stopPropagation(); close(); fn(); });
+        menu.appendChild(b);
+      }
+      function head(label) { menu.appendChild(el('div', { class: 'ic-sort-menu-title' }, [label])); }
+      function note(label) { menu.appendChild(el('div', { class: 'ic-ctx-note' }, [label])); }
+      function sep() { if (menu.lastChild && !menu.lastChild.classList.contains('ic-ctx-sep')) { menu.appendChild(el('div', { class: 'ic-ctx-sep' })); } }
+      var mk = /Mac|iPhone|iPad/.test(navigator.platform || '') ? '\u2318' : 'Strg+';
+      var parts = key ? key.split(':') : null;
+      var kind = parts ? parts[0] : null, id = parts ? parseInt(parts[1], 10) : 0;
+      var p = kind === 'photo' ? state.photos.filter(function (o) { return o.id === id; })[0] : null;
+      var ot = ownThread();
+      var fr = kind === 'frame' && ot ? ot.items.filter(function (o) { return o.itemtype === 'frame' && o.id === id; })[0] : null;
+      if (p) {
+        item(S.ctx_copy, function () { copyPhotoToClipboard(p); studyToast(S.ctx_copied); }, { keys: mk + 'C' });
+        item(S.ctx_cut, function () { copyPhotoToClipboard(p); state.boardCutPhoto = p.id; takeOffBoard(p); }, { keys: mk + 'X', disabled: !state.studentcansend });
+        item(S.ctx_paste, function () { pasteAt(clientX, clientY); }, { keys: mk + 'V', disabled: !state.boardCutPhoto });
+        sep();
+        item(S.ctx_zoom, function () { var r = boardRectOf(p, 'photo'); fitViewToRect(r.x - 30, r.y - 30, r.x + r.w + 30, r.y + r.h + 30); });
+        item(S.ctx_edit, function () {
+          if (p.wordfielddata) { openWordfieldEditorDirectly(p, function () { openLightbox(state.photos.indexOf(p)); }); }
+          else { openLightbox(state.photos.indexOf(p)); }
+        });
+        var zs = boardZSpan();
+        item(S.ctx_front, function () { setZ(p, false, zs.max + 1); });
+        item(S.ctx_back, function () { setZ(p, false, zs.min - 1); });
+        var node = canvas.querySelector('[data-multikey="photo:' + p.id + '"]');
+        var cutBtn = node && node.querySelector('.ic-cutout-toggle');
+        if (cutBtn) { item(S.cutout_onboard || S.step_cutout, function () { cutBtn.click(); }); }
+        if (state.studentcansend) { item(S.removefromboard, function () { takeOffBoard(p); }); }
+        var fl = photoFilters(p);
+        sep();
+        head(S.ctx_filters);
+        if (fl.length) { fl.forEach(note); } else { note(S.ctx_nofilters); }
+        item(S.ctx_settings, function () {
+          var n = canvas.querySelector('[data-multikey="photo:' + p.id + '"]');
+          var im = n && n.querySelector('img');
+          if (typeof filterOnBoard === 'function' && im && !p.wordfielddata && !p.blendmode) { filterOnBoard(p, im); return; }
+          if (n) { n.classList.add('show-handles'); }
+          var btn = n && n.querySelector('.ic-blend-toggle .ic-dropdown-btn');
+          if (btn) { btn.click(); }
+        });
+      } else if (fr) {
+        item(S.ctx_zoom, function () { var r = boardRectOf(fr, 'frame'); fitViewToRect(r.x - 30, r.y - 30, r.x + r.w + 30, r.y + r.h + 30); });
+        item(S.slide_edit, function () { openFrameSlideEditor(fr); });
+        if (ot && ot.isown) {
+          var zf = boardZSpan();
+          item(S.ctx_front, function () { setZ(fr, true, zf.max + 1); });
+          item(S.ctx_back, function () { setZ(fr, true, zf.min - 1); });
+        }
+      } else {
+        item(S.ctx_paste, function () { pasteAt(clientX, clientY); }, { keys: mk + 'V', disabled: !state.boardCutPhoto });
+        sep();
+        if (state.multiSelect.length) { item(S.ctx_zoom, fitViewToSelection); }
+        item(S.ctx_zoomall, fitViewDefault);
+        sep();
+        head(S.ctx_background);
+        var bf = backgroundFilters();
+        if (bf.length) { bf.forEach(note); } else { note(S.ctx_nofilters); }
+        item(S.ctx_settings, function () { openBackgroundPanel(body); });
+      }
+      if (menu.lastChild && menu.lastChild.classList.contains('ic-ctx-sep')) { menu.lastChild.remove(); }
+      document.body.appendChild(menu);
+      var r = menu.getBoundingClientRect();
+      menu.style.left = Math.max(4, Math.min(clientX, window.innerWidth - r.width - 4)) + 'px';
+      menu.style.top = (clientY + r.height > window.innerHeight - 4 ? Math.max(4, clientY - r.height) : clientY) + 'px';
+      function outside(e) { if (!menu.contains(e.target)) { close(); } }
+      function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
+      function close() {
+        menu.remove();
+        document.removeEventListener('pointerdown', outside, true);
+        document.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('blur', close);
+      }
+      setTimeout(function () {
+        document.addEventListener('pointerdown', outside, true);
+        document.addEventListener('keydown', onKey, true);
+        window.addEventListener('blur', close);
+      }, 0);
+    }
   }
 
   // ------------------------------------------------------------------
