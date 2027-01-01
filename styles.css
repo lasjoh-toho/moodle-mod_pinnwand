@@ -2218,3 +2218,7 @@ html:not(.pw-light) #pinnwand-app .fe { --fe-ph: #f0b45f; --fe-ph-bg: rgba(240,1
 .ic-ctx-note { font-size: var(--ui-fs-xs); padding: 0 10px 2px; opacity: .85; }
 .ic-ctx-sep { height: 1px; margin: 3px 2px; background: rgba(var(--ui-ink-rgb),.15); }
 .ic-ctx-menu .ic-sort-menu-title { padding-top: 4px; }
+
+/* Kopfzeile von der umgebenden Seite (Collegare, transport.header): keine eigene Kopfzeile, also auch kein Platz dafür */
+.ic-host-header .ic-body { padding-top: 0; }
+.ic-host-header .ic-thread-panel, .ic-host-header .ic-stream-panel { top: 0; }

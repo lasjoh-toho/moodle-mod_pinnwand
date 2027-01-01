@@ -95,6 +95,49 @@
   }
   // gleich melden, damit die Pfeile in der Kopfzeile von Anfang an stehen
   if (hostUndo) { setTimeout(syncUndoRedoButtons, 0); }
+
+  // Kopfzeile der umgebenden Seite (Collegare, Wunsch Jo 1. Januar 2027): Die Seite zeigt Pinnwand-Auswahl, Ansichten
+  // und „Hinzufügen“ in ihrer eigenen Kopfzeile; die Pinnwand blendet ihre Kopfzeile aus, meldet nach jedem Zeichnen
+  // ihren Stand (report) und führt die Befehle der Seite aus (listen).
+  var hostHeader = cfg.transport && cfg.transport.header && typeof cfg.transport.header.report === 'function' ? cfg.transport.header : null;
+  function reportHeader() {
+    var boards = boardList();
+    hostHeader.report({
+      step: state.step,
+      adding: !!ADD_WIZARD_STEPS[state.step],
+      boards: boards.map(function (b) { return { id: b, name: boardDisplayName(b), sub: boardSubtitle(b) }; }),
+      current: state.currentBoard,
+      canNew: !!(state.canmoderate || cfg.studentboardcreate),
+      canClone: !!(state.canmoderate || cfg.studentboardclone),
+      canModerate: !!state.canmoderate,
+      study: (state.studyPhotos || []).length > 0,
+      labels: {
+        pinboard: S.pinboard, mygallery: S.mygallery, moderate: S.moderate_mode, addphoto: S.addphoto,
+        newboard: S.newboard, cloneboard: S.cloneboard, cloneconfirm: S.cloneboard_confirm, study: S.study_list
+      }
+    });
+  }
+  if (hostHeader && typeof hostHeader.listen === 'function') {
+    hostHeader.listen(function (m) {
+      if (m.action === 'view' && VIEW_LABELS[m.step]) { goToView(m.step)(); }
+      else if (m.action === 'board') {
+        var id = Number(m.id);
+        if (boardList().indexOf(id) === -1) { return; }
+        state.currentBoard = id;
+        state.step = 'arrange';
+        render();
+      } else if (m.action === 'new' && (state.canmoderate || cfg.studentboardcreate)) { createBoard(); }
+      else if (m.action === 'clone' && (state.canmoderate || cfg.studentboardclone)) { cloneCurrentBoard().catch(function () { /* meldet der Server */ }); }
+      else if (m.action === 'rename') {
+        var text = String(m.name || '').trim();
+        if (!text) { return; }
+        state.boardNames[state.currentBoard] = text;
+        callAjax('mod_pinnwand_set_board_name', { cmid: cfg.cmid, boardid: state.currentBoard, name: text });
+        render();
+      } else if (m.action === 'add') { openAddModal(); }
+      else if (m.action === 'study') { openStudyList(); }
+    });
+  }
   function pushUndo(entry) {
     if (!entry.at) { entry.at = Date.now(); }
     undoStack.push(entry);
@@ -401,7 +444,10 @@
     // Oberfläche (Titel/Untertitel nur ab einer Mindestbreite sichtbar,
     // s. CSS), rechts die vier Haupt-Oberflächen als Navigations-Buttons.
     // Bewusst in einer Zeile gehalten (auch mobil) - siehe .ic-topbar CSS.
-    if (!cfg.editorOnly) { root.appendChild(renderTopBar()); }
+    // In Collegare übernimmt die Kopfzeile der Seite Titel, Pinnwand-Auswahl und Ansichten (Wunsch Jo, 1. Januar 2027):
+    // dann keine eigene Kopfzeile, die Pinnwand meldet ihren Stand über transport.header.
+    if (hostHeader) { root.classList.add('ic-host-header'); reportHeader(); }
+    else if (!cfg.editorOnly) { root.appendChild(renderTopBar()); }
 
     switch (state.step) {
       case 'home': renderHome(body); break;
@@ -10641,6 +10687,39 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
     }, 0);
   }
 
+  // Neues, leeres Board. Provisorischer Titel = eigener Name, damit das taufrische Board sofort serverseitig
+  // auffindbar ist (siehe toggle_own_board_placement) - wird automatisch zum Untertitel, sobald ein echter Titel
+  // vergeben wird.
+  function createBoard() {
+    var newBoardId = Math.max.apply(null, boardList()) + 1;
+    state.currentBoard = newBoardId;
+    if (cfg.currentuserfullname) {
+      state.boardNames[newBoardId] = cfg.currentuserfullname;
+      callAjax('mod_pinnwand_set_board_name', { cmid: cfg.cmid, boardid: newBoardId, name: cfg.currentuserfullname });
+    }
+    if (state.step !== 'arrange') { state.step = 'arrange'; }
+    render();
+  }
+  var cloning = false;
+  function cloneCurrentBoard() {
+    if (cloning) { return Promise.reject(new Error('busy')); } // Schutz vor Doppelklick - hat sonst alle Fotos zweimal dupliziert
+    cloning = true;
+    return callAjax('mod_pinnwand_clone_board', { cmid: cfg.cmid, boardid: state.currentBoard }).then(function (res) {
+      return refreshPhotos().then(function () {
+        cloning = false;
+        state.currentBoard = res.newboardid;
+        // Absicherung: falls das Quellboard leer war (nichts kopiert, kein Name übernommen), eigenen Namen als
+        // provisorischen Titel setzen, damit das Board trotzdem sofort auffindbar ist.
+        if (cfg.currentuserfullname && !state.boardNames[res.newboardid]) {
+          state.boardNames[res.newboardid] = cfg.currentuserfullname;
+          callAjax('mod_pinnwand_set_board_name', { cmid: cfg.cmid, boardid: res.newboardid, name: cfg.currentuserfullname });
+        }
+        state.step = 'arrange';
+        render();
+      });
+    }, function (e) { cloning = false; throw e; });
+  }
+
   function renderBoardTitleBar() {
     var boards = boardList();
     var boardIdx = boards.indexOf(state.currentBoard);
@@ -10700,19 +10779,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
 
     if (state.canmoderate || cfg.studentboardcreate) {
       var addBoard = el('button', { class: 'ic-icon-btn', title: S.newboard }, ['+']);
-      addBoard.addEventListener('click', function () {
-        var newBoardId = Math.max.apply(null, boards) + 1;
-        state.currentBoard = newBoardId;
-        // Provisorischer Titel = eigener Name, damit das taufrische Board
-        // sofort serverseitig auffindbar ist (siehe
-        // toggle_own_board_placement) - wird automatisch zum Untertitel,
-        // sobald ein echter Titel vergeben wird.
-        if (cfg.currentuserfullname) {
-          state.boardNames[newBoardId] = cfg.currentuserfullname;
-          callAjax('mod_pinnwand_set_board_name', { cmid: cfg.cmid, boardid: newBoardId, name: cfg.currentuserfullname });
-        }
-        render();
-      });
+      addBoard.addEventListener('click', createBoard);
       wrap.appendChild(addBoard);
     }
 
@@ -10728,19 +10795,7 @@ if (isShapeTarget) { render(); } else { applyShapeOrTextChange(); refreshControl
         if (!confirm(S.cloneboard_confirm)) { return; }
         if (cloneBoard.disabled) { return; } // Schutz vor Doppelklick - hat sonst alle Fotos zweimal dupliziert
         cloneBoard.disabled = true;
-        callAjax('mod_pinnwand_clone_board', { cmid: cfg.cmid, boardid: state.currentBoard }).then(function (res) {
-          refreshPhotos().then(function () {
-            state.currentBoard = res.newboardid;
-            // Absicherung: falls das Quellboard leer war (nichts kopiert,
-            // kein Name übernommen), eigenen Namen als provisorischen
-            // Titel setzen, damit das Board trotzdem sofort auffindbar ist.
-            if (cfg.currentuserfullname && !state.boardNames[res.newboardid]) {
-              state.boardNames[res.newboardid] = cfg.currentuserfullname;
-              callAjax('mod_pinnwand_set_board_name', { cmid: cfg.cmid, boardid: res.newboardid, name: cfg.currentuserfullname });
-            }
-            render();
-          });
-        }).catch(function () { cloneBoard.disabled = false; });
+        cloneCurrentBoard().catch(function () { cloneBoard.disabled = false; });
       });
       wrap.appendChild(cloneBoard);
     }

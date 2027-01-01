@@ -2182,3 +2182,11 @@ Details und Scoping-Entscheidungen. In Kurzform:
   `TESTMATRIX.md` (insbesondere Berechtigungen, Backup/Restore,
   Privacy-API-Vollständigkeit wurden noch nicht gegen eine echte
   Moodle-Instanz durchgespielt).
+
+## Kopfzeile der umgebenden Seite (0.182.0)
+
+Läuft die Pinnwand in Collegare, zeigt die Seite drumherum eine für alle Werkzeuge gleiche Kopfzeile. Bringt der
+Transport `transport.header` mit (`report(stand)`, `listen(befehl)`), blendet die Pinnwand ihre eigene Kopfzeile aus
+(Zurück zum Kurs, Vollbild, Pinnwand-Titel, Ansichten, Hinzufügen). Sie meldet nach jedem Zeichnen ihren Stand:
+Ansicht, eigene Boards mit Namen, aktuelles Board und ob neue Boards und Klonen erlaubt sind. Die Seite schickt die
+Befehle `view`, `board`, `new`, `clone`, `rename`, `add` und `study` zurück. In Moodle ändert sich nichts.
