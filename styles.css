@@ -2198,3 +2198,13 @@ html:not(.pw-light) #pinnwand-app .fe { --fe-ph: #f0b45f; --fe-ph-bg: rgba(240,1
 .pinnwand-app .ic-btn-primary .ic-icon, .pinnwand-app .ic-fab-primary .ic-icon, .pinnwand-app .ic-fab.active .ic-icon,
 .pinnwand-app .ic-icon-btn.active .ic-icon, .pinnwand-app .ic-tf-header .ic-btn-icon.active .ic-icon,
 .pinnwand-app .ic-tf-header .ic-btn-primary.ic-btn-icon .ic-icon { color: inherit; stroke: currentColor; }
+
+/* Kontextmenü auf der Pinnwand (Rechtsklick) */
+.ic-ctx-menu { gap: 2px; min-width: 220px; max-height: calc(100vh - 8px); overflow-y: auto; }
+.ic-ctx-item { display: flex; align-items: center; gap: 16px; width: 100%; }
+.ic-ctx-item .ic-ctx-label { flex: 1; text-align: left; }
+.ic-ctx-item .ic-ctx-keys { font-size: var(--ui-fs-xs); color: var(--ic-muted, var(--ui-muted)); }
+.ic-ctx-item:disabled { opacity: .45; cursor: default; }
+.ic-ctx-note { font-size: var(--ui-fs-xs); padding: 0 10px 2px; opacity: .85; }
+.ic-ctx-sep { height: 1px; margin: 3px 2px; background: rgba(var(--ui-ink-rgb),.15); }
+.ic-ctx-menu .ic-sort-menu-title { padding-top: 4px; }
