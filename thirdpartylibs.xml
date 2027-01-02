@@ -34,4 +34,20 @@
     <license>MIT</license>
     <repository>https://github.com/cortex-js/compute-engine</repository>
   </library>
+  <library>
+    <location>js/vendor/smiles-drawer</location>
+    <name>SmilesDrawer</name>
+    <description>Layout of structural formulas from SMILES (\smiles); loaded only when a formula contains \smiles.</description>
+    <version>2.4.2</version>
+    <license>MIT</license>
+    <repository>https://github.com/reymond-group/smilesDrawer</repository>
+  </library>
+  <library>
+    <location>js/vendor/kekule</location>
+    <name>Kekule.js</name>
+    <description>Drawing editor for structural formulas (only the modules the composer needs); loaded only when "Zeichnen" is clicked.</description>
+    <version>1.0.4</version>
+    <license>MIT</license>
+    <repository>https://github.com/partridgejiang/Kekule.js</repository>
+  </library>
 </libraries>

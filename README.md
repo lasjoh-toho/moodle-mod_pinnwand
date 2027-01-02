@@ -69,6 +69,28 @@ konfigurierbares Maximum an Bildern pro Lernender/m.
   Übersicht `manage.php`, Post-Stream, Fotos anderer auf eigenes Board
   übernehmen), `mod/pinnwand:manage`.
 
+## Strukturformeln im Formeleditor (0.183.0)
+
+Der Reiter „Chemie“ hat eine Gruppe „Strukturformel“: **Zeichnen** öffnet einen Zeichen-Editor (Bindungen, Atome,
+Ringe, Ladungen, freie Elektronenpaare, Radikale, Keile); ist die Schreibmarke in einer Strukturformel, wird diese
+bearbeitet. **SMILES** nimmt die Kurzschreibweise (`\smiles{CCO}` Ethanol, `\smiles{c1ccccc1}` Benzol), die Anordnung
+berechnet SmilesDrawer, aromatische Ringe erscheinen als abwechselnde Doppelbindungen. Dazu Vorlagen: Wasser,
+Ammoniak und Kohlenstoffdioxid als Lewis-Formeln, Ethanol, Essigsäure, Glycin, Benzol, Cyclohexan, Glucose.
+
+- Gezeichnete Formeln stehen als `\struktur{…}` im Quelltext: Atome mit Lage (`O@0,0.3/p45,135` = Sauerstoff mit
+  zwei freien Elektronenpaaren), dann `|` und die Bindungen (`0-1`, `0=1`, `0#1`, Keil `0^1`, gestrichelt `0~1`).
+- Gezeichnet werden beide Arten von `js/formeleditor/struktur.js` als SVG in der Textfarbe (Tag und Nacht):
+  Skelettformel mit C ohne Buchstaben, C mit Buchstaben, sobald H-Atome daran gezeichnet sind (Valenzstrichformel),
+  freie Elektronenpaare als Striche wie in der Schule, Ladungen, Radikale, Doppelbindungen im Ring nach innen.
+- Strukturformeln stehen zwischen anderen Formelteilen: `\smiles{C=C} \ce{+ Br2 ->} \smiles{BrCCBr}`. In `\frac`
+  oder anderen Klammern erscheinen sie nur als „[Strukturformel]“.
+- **Nur bei Bedarf geladen:** `struktur.js` (klein) lädt mit dem Formeleditor für die Knopfbilder bzw. auf der
+  Pinnwand, sobald eine Karte eine Strukturformel zeigt; SmilesDrawer (`js/vendor/smiles-drawer`, 190 kB, MIT) erst
+  bei `\smiles`; der Zeichen-Editor Kekule.js (`js/vendor/kekule`, nur die nötigen Teile, 2,5 MB, MIT) erst beim
+  Klick auf „Zeichnen“. Formeln ohne Strukturformel laden nichts davon.
+- Grenzen: Der Zeichen-Editor ist englisch beschriftet. Pfeile und Texte aus dem Zeichen-Editor werden nicht
+  übernommen, nur Moleküle; Reaktionsgleichungen setzt man aus Strukturformeln und `\ce{…}` zusammen.
+
 ## Freistellen direkt auf der Pinnwand (0.180.0)
 
 Ein Foto auf der Pinnwand hat beim Überfahren oben rechts einen Radierer-Knopf „Direkt hier auf der Pinnwand

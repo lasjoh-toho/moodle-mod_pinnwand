@@ -4312,12 +4312,27 @@
       });
     });
   }
-  // KaTeX und, falls die Formel(n) Chemie enthalten, mhchem
+  // Strukturformeln (\smiles{…}, \struktur{…}): formeleditor/struktur.js zeichnet sie,
+  // bei \smiles lädt es SmilesDrawer nach. Beides erst, wenn eine Formel sie enthält.
+  var STRUCT_RE = /\\(smiles|struktur)\s*\{/;
+  function hasStruct(tex) { return STRUCT_RE.test(String(tex || '')); }
+  var structFailed = false;
+  function loadStructFor(tex) {
+    return loadMathOnce('struct', function () {
+      return loadMathScript('formeleditor/struktur.js', function () { return !!window.FormelStruktur; });
+    }).then(function () { return window.FormelStruktur.load(tex); });
+  }
+  function structReadyFor(tex) {
+    return !hasStruct(tex) || structFailed || (!!window.FormelStruktur && window.FormelStruktur.ready(tex));
+  }
+  // KaTeX und, falls die Formel(n) Chemie oder Strukturformeln enthalten, mhchem bzw. struktur.js
   function loadMathFor(tex) {
-    return needsChem(tex) ? loadChem() : loadKatex();
+    var jobs = [needsChem(tex) ? loadChem() : loadKatex()];
+    if (hasStruct(tex)) { jobs.push(loadStructFor(tex).catch(function () { structFailed = true; })); }
+    return Promise.all(jobs);
   }
   function mathReadyFor(tex) {
-    return !!window.katex && (!needsChem(tex) || chemReady() || chemFailed);
+    return !!window.katex && (!needsChem(tex) || chemReady() || chemFailed) && structReadyFor(tex);
   }
   function loadFormelEditor() {
     return loadMathOnce('editor', function () {
@@ -4333,10 +4348,14 @@
   function mathChipHtml(tex) {
     return '<span class="ic-math" contenteditable="false" data-tex="' + escapeXml(tex) + '"></span>';
   }
+  function katexPiece(tex) {
+    return window.katex.renderToString(tex, { throwOnError: false, displayMode: false, strict: 'ignore', output: 'html' });
+  }
   function fillMathChip(chip) {
     var tex = chip.getAttribute('data-tex') || '';
     try {
-      chip.innerHTML = window.katex.renderToString(tex, { throwOnError: false, displayMode: false, strict: 'ignore', output: 'html' });
+      if (hasStruct(tex) && window.FormelStruktur) { chip.innerHTML = window.FormelStruktur.render(tex, katexPiece); return; }
+      chip.innerHTML = katexPiece(tex);
     } catch (e) { chip.textContent = tex; }
   }
   // Ersetzt die leeren Formel-Chips im HTML durch gerendertes KaTeX. Ist

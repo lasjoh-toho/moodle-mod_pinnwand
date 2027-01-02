@@ -64,6 +64,34 @@
     }
     return chemPromise;
   }
+  /* ---------- Strukturformeln (struktur.js: \smiles{…}, \struktur{…}) ----------
+     struktur.js liegt neben dieser Datei und wird geladen, sobald eine Formel eine
+     Strukturformel enthält oder jemand im Reiter „Chemie“ eine einfügt. */
+  const STRUCT_RE = /\\(smiles|struktur)\s*\{/;
+  const hasStruct = (tex) => STRUCT_RE.test(String(tex || ''));
+  let structPromise = null;
+  function loadStruct() {
+    if (global.FormelStruktur) return Promise.resolve(global.FormelStruktur);
+    const url = global.FormelEditorStrukturUrl || (SELF_SRC ? SELF_SRC.replace(/[^/?#]*([?#].*)?$/, 'struktur.js') : '');
+    if (!url) return Promise.reject(new Error('struktur'));
+    if (!structPromise) {
+      structPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = url;
+        sc.onload = () => (global.FormelStruktur ? resolve(global.FormelStruktur) : reject(new Error('struktur')));
+        sc.onerror = () => reject(new Error('struktur'));
+        document.head.appendChild(sc);
+      }).catch((e) => { structPromise = null; throw e; });
+    }
+    return structPromise;
+  }
+  const structReady = (tex) => !!global.FormelStruktur && global.FormelStruktur.ready(tex);
+  /* Strukturformel-Teil (\smiles{…}/\struktur{…} auf oberster Ebene) an der Stelle pos */
+  function structAt(src, pos) {
+    if (!global.FormelStruktur) return null;
+    return global.FormelStruktur.split(src).find((p) => p.t !== 'math' && pos >= p.start && pos <= p.end) || null;
+  }
+
   /* Steht pos innerhalb von \ce{…} bzw. \pu{…}? */
   function inChem(src, pos) {
     const re = /\\(?:ce|pu)\s*\{/g;
@@ -315,6 +343,19 @@
   chem('cdouble', '\\mathrm{C{=}C}', 'Doppelbindung', '=');
   chem('ctriple', '\\mathrm{C{\\equiv}C}', 'Dreifachbindung', '#');
   chem('chyd', '\\mathrm{\\cdot\\,5\\,H_2O}', 'Kristallwasser (Punkt)', '*');
+  // Strukturformeln: \smiles{…} (Kurzschreibweise) oder \struktur{…} (gezeichnet), zeichnet struktur.js
+  def('smiles', '\\text{SMILES}', 'Strukturformel aus der SMILES-Kurzschreibweise, z. B. CCO (Ethanol), c1ccccc1 (Benzol), CC(=O)O (Essigsäure)', 'wrap', '\\smiles{$S}');
+  def('draw', '\\text{Zeichnen}', 'Strukturformel zeichnen oder die angetippte Strukturformel bearbeiten (auch Lewis-Formeln mit freien Elektronenpaaren)', 'draw', '');
+  const mol = (id, t, code) => def(id, '\\struktur{' + code + '}', t, 'insert', '\\struktur{' + code + '}');
+  mol('mWater', 'Wasser (Lewis-Formel)', 'O@0,0.3/p45,135;H@-0.8,-0.3;H@0.8,-0.3|0-1;0-2');
+  mol('mNH3', 'Ammoniak (Lewis-Formel)', 'N@0,0.3/p90;H@-0.87,-0.2;H@0,-0.7;H@0.87,-0.2|0-1;0-2;0-3');
+  mol('mCO2', 'Kohlenstoffdioxid (Lewis-Formel)', 'O@-1,0/p120,240;C@0,0/l;O@1,0/p60,300|0=1;1=2');
+  mol('mEthanol', 'Ethanol', 'C@0.87,0.25/h3;C@0,-0.25/h2;O@-0.87,0.25/h1|0-1;1-2');
+  mol('mAcetic', 'Essigsäure', 'C@-0.75,-0.87/h3;C@-0.25,0;O@0.75,0;O@-0.75,0.87/h1|0-1;1=2;1-3');
+  mol('mGly', 'Glycin (Aminosäure)', 'N@1.3,-0.25/h2;C@0.43,-0.75/h2;C@-0.43,-0.25;O@-1.3,-0.75;O@-0.43,0.75/h1|0-1;1-2;2=3;2-4');
+  mol('mBenzene', 'Benzol', 'C@0,-1/h1;C@0.87,-0.5/h1;C@0.87,0.5/h1;C@0,1/h1;C@-0.87,0.5/h1;C@-0.87,-0.5/h1|0=1;1-2;2=3;3-4;4=5;0-5');
+  mol('mCyclohex', 'Cyclohexan', 'C@0,-1/h2;C@0.87,-0.5/h2;C@0.87,0.5/h2;C@0,1/h2;C@-0.87,0.5/h2;C@-0.87,-0.5/h2|0-1;1-2;2-3;3-4;4-5;0-5');
+  mol('mGlucose', 'Glucose (Ring)', 'O@2.25,-0.87/h1;C@1.75,0/h2;C@0.75,0/h1;O@0.25,0.87;C@-0.75,0.87/h1;O@-1.25,1.73/h1;C@-1.25,0/h1;O@-2.25,0/h1;C@-0.75,-0.87/h1;O@-1.25,-1.73/h1;C@0.25,-0.87/h1;O@0.75,-1.73/h1|0-1;1~2;2-3;3-4;4-5;4-6;6^7;6-8;8~9;8-10;10^11;2-10');
   B.partialsym = B.partial; // Alias, wird unter "Sonstiges" genutzt
 
   const TABS = [
@@ -349,7 +390,8 @@
       { cap: 'Ladung & Teilchen', items: ['cplus', 'cminus', 'c2plus', 'c2minus', 'ccharge', 'celec', 'crad', 'cox', 'ciso'] },
       { cap: 'Reaktion', items: ['cpl', 'cto', 'cback', 'ceq', 'cmeso', 'ctoabove', 'ctoboth', 'cheat', 'cdH'] },
       { cap: 'Zustand', items: ['cs', 'cl', 'cg', 'caq', 'cgas', 'cppt'] },
-      { cap: 'Bindungen', items: ['csingle', 'cdouble', 'ctriple', 'chyd'] }
+      { cap: 'Bindungen', items: ['csingle', 'cdouble', 'ctriple', 'chyd'] },
+      { cap: 'Strukturformel', items: ['draw', 'smiles', 'mWater', 'mNH3', 'mCO2', 'mEthanol', 'mAcetic', 'mGly', 'mBenzene', 'mCyclohex', 'mGlucose'] }
     ] }
   ];
 
@@ -388,7 +430,17 @@
     const kopt = Object.assign({}, KOPT, { displayMode: o.displayMode });
     const uid = 'fe' + (++counter);
 
+    const mathPiece = (tex) => {
+      try { return katex.renderToString(tex, { throwOnError: false, displayMode: false, strict: 'ignore' }); }
+      catch (e) { return '<code>' + esc(tex) + '</code>'; }
+    };
     const mini = (tex) => {
+      if (hasStruct(tex)) {
+        if (global.FormelStruktur) return global.FormelStruktur.render(tex, mathPiece, { em: 0.55 });
+        // struktur.js (klein) holen und die Knöpfe danach neu beschriften
+        if (!structWait) { structWait = true; loadStruct().then(() => { structWait = false; relabel(); }, () => { structWait = false; }); }
+        return '<span class="fe-struct-ph">\u232C</span>';
+      }
       try { return katex.renderToString(tex, { throwOnError: false, displayMode: false, strict: 'ignore' }); }
       catch (e) { return '<code>' + esc(tex) + '</code>'; }
     };
@@ -440,7 +492,33 @@
     const cache = { src: null, err: null };
     let raf = 0;
     let statusTimer = 0;
-    let chemWait = false, chemFailed = false;
+    let chemWait = false, chemFailed = false, structWait = false;
+    /* Beschriftungen mit Strukturformeln erst zeichnen, wenn struktur.js da ist */
+    function relabel() {
+      ribbon.querySelectorAll('.fe-rb').forEach((btn) => {
+        const d = B[btn.dataset.id];
+        if (d && hasStruct(d.l)) { delete labelCache[d.id]; btn.innerHTML = label(d.id); }
+      });
+    }
+    /* Zeichen-Editor: neue Strukturformel an der Schreibmarke oder die angetippte bearbeiten */
+    function openDraw() {
+      closePop();
+      const a0 = ta.selectionStart, b0 = ta.selectionEnd;
+      loadStruct().then((FS) => {
+        const part = structAt(ta.value, a0);
+        const s0 = part ? part.start : a0, e0 = part ? part.end : b0;
+        snap = takeSnap();
+        FS.openDrawer(root, part, (text) => {
+          const v = ta.value;
+          const before = v.slice(0, s0), after = v.slice(e0);
+          const pad = before && !/\s$/.test(before) && !part ? ' ' : '';
+          const nv = before + pad + text + after;
+          const pos = before.length + pad.length + text.length;
+          commit(nv, pos, pos, [{ x: s0, y: e0, len: pad.length + text.length }]);
+          ta.focus();
+        }, () => ta.focus());
+      }, () => toast('Strukturformeln konnten nicht geladen werden.'));
+    }
 
     const takeSnap = () => ({ v: ta.value, a: ta.selectionStart, b: ta.selectionEnd, scopes: scopes.map((s) => Object.assign({}, s)) });
     const currentScope = (src) => (scopes.length ? scopes[scopes.length - 1] : { s: 0, e: src.length });
@@ -666,6 +744,7 @@
       if (!b) return;
       closePop();
       let d = B[b.dataset.id];
+      if (d.kind === 'draw') { openDraw(); return; }
       let wrapped = false;
       if (d.kind === 'chem') {
         // mhchem-Schreibweise: außerhalb von \ce{…} kommt \ce{…} drumherum
@@ -713,6 +792,37 @@
         ok = ok && s.s >= 0 && s.e <= src.length && s.s <= s.e && (i === 0 || (s.s >= scopes[i - 1].s && s.e <= scopes[i - 1].e));
         return ok;
       });
+      if (hasStruct(src)) {
+        // Strukturformel(n): struktur.js (und bei \smiles SmilesDrawer) nachladen, dann Stück für Stück zeichnen
+        if (!structReady(src)) {
+          pv.classList.add('is-stale');
+          errBox.hidden = true;
+          statusEl.textContent = 'Strukturformel wird geladen …';
+          if (!structWait) {
+            structWait = true;
+            loadStruct().then((FS) => FS.load(src)).then(() => {
+              structWait = false; statusEl.textContent = ''; relabel(); update();
+            }, () => { structWait = false; statusEl.textContent = 'Strukturformeln konnten nicht geladen werden.'; });
+          }
+          autoGrow();
+          return;
+        }
+        if (needsChem(src) && !chemReady() && !chemFailed) {
+          (typeof o.loadChem === 'function' ? Promise.resolve(o.loadChem()) : loadChem(o.chemUrl)).then(() => update(), () => { chemFailed = true; update(); });
+        }
+        cache.src = null; cache.err = null; curSel = null;
+        pv.innerHTML = '<div class="fe-struct-line">' + global.FormelStruktur.render(src, (t) => {
+          try { return katex.renderToString(t, Object.assign({}, kopt, { throwOnError: false, displayMode: false })); } catch (e) { return '<code>' + esc(t) + '</code>'; }
+        }) + '</div>';
+        pv.classList.remove('is-stale');
+        errBox.hidden = true;
+        scopeEl.textContent = ''; chipsEl.textContent = ''; blocks = [];
+        chipsEl.appendChild(h('span', { class: 'fe-empty' }, 'Strukturformel antippen und „Zeichnen“ wählen, um sie zu bearbeiten.'));
+        btnUndo.disabled = !undoStack.length;
+        btnRedo.disabled = !redoStack.length;
+        autoGrow();
+        return;
+      }
       if (needsChem(src) && !chemReady()) {
         // Chemie-Erweiterung erst jetzt holen, danach neu zeichnen
         pv.classList.add('is-stale');
